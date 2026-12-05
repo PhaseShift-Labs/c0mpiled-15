@@ -1,0 +1,64 @@
+import { z } from "zod";
+
+export const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const requestId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const text = z.string().trim().min(1);
+const localized = z.object({ ja: text, en: text });
+const citation = z.object({ source: text, quote: z.string().min(1) });
+const severity = z.enum(["blocking", "advisory"]);
+const inputType = z.enum(["enum", "text", "number", "boolean", "date"]);
+
+export const requestTypeSchema = z.object({
+  id: requestId,
+  version: z.number().int().positive(),
+  effective_from: z.iso.date(),
+  kind: z.enum(["certificate", "benefit", "permit", "notification"]),
+  title: localized,
+  department: z.object({ name: localized, phone: text, cite: text }),
+  channels: z.array(z.object({
+    id: slug, fee_jpy: z.number().int().nonnegative(), online: z.boolean(), cite: text,
+  })).nonempty(),
+  intake: z.array(z.object({
+    key: text, type: inputType, options: z.array(text).nonempty().optional(),
+    label: localized, required: z.boolean(), cite: text,
+  })),
+  rules: z.array(z.object({
+    id: text, when: text, require: z.array(text), explain: localized, severity, cite: text,
+  })),
+  documents: z.array(z.object({ key: text, label: localized, cite: text })),
+  form: z.object({ pdf: text, fields: z.record(text, text) }).optional(),
+  citations: z.record(text, citation),
+});
+
+export const factsSchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]));
+const scenarioClass = z.enum(["should_reject", "incomplete", "valid", "out_of_scope"]);
+
+export const holdoutSchema = z.object({
+  id: text, class: scenarioClass, lang: z.enum(["en", "ja"]), input: text,
+  facts: factsSchema,
+  expect: z.object({ outcome: text, must_mention: z.array(text), must_cite: z.boolean() }),
+});
+
+export const gateReportSchema = z.object({
+  run: text, request_type: requestId, version: z.number().int().positive(),
+  g1_citations: z.object({ checked: z.number().int().nonnegative(), verbatim: z.number().int().nonnegative() }),
+  g2_holdouts: z.object({
+    total: z.number().int().nonnegative(), passed: z.number().int().nonnegative(),
+    failed: z.array(z.object({ id: text, class: scenarioClass, reason: text })),
+  }).optional(),
+  g3_audit: z.object({ model: text, blocking: z.number().int().nonnegative(), advisory: z.number().int().nonnegative() }).optional(),
+  published: z.boolean(),
+});
+
+export const cityThemeSchema = z.object({
+  city: localized, logo: text,
+  colors: z.object({ primary: z.string().regex(/^#[\da-f]{6}$/i), accent: z.string().regex(/^#[\da-f]{6}$/i) }),
+  site: z.url(), cite: z.object({ logo: z.url() }),
+});
+
+export type RequestType = z.infer<typeof requestTypeSchema>;
+export type Holdout = z.infer<typeof holdoutSchema>;
+export type GateReport = z.infer<typeof gateReportSchema>;
+export type CityTheme = z.infer<typeof cityThemeSchema>;
+export type Facts = z.infer<typeof factsSchema>;
+export type Citation = z.infer<typeof citation>;

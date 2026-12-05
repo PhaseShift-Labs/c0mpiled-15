@@ -1,0 +1,19 @@
+{
+  "name": "@c0mpiled/factory",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "exports": { "./runtime": "./src/runtime.ts" },
+  "scripts": {
+    "factory": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.9.3"
+  }
+}
