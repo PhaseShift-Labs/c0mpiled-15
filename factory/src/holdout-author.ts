@@ -25,6 +25,47 @@ const expectedByClass: Record<z.infer<typeof proposal>["class"], string[]> = {
   out_of_scope: ["out_of_scope"],
 };
 
+function validationIssues(
+  scenarios: z.infer<typeof proposal>[], sources: ReadonlyMap<string, string>,
+): string[] {
+  // Reasons are fixed strings: no question, expected term, or quote can reach a terminal.
+  const issues = new Set<string>();
+  const distinct = new Set(scenarios.map(({ input }) => normalizeQuote(input).toLowerCase()));
+  if (distinct.size !== scenarios.length) issues.add("duplicate questions");
+  if (!["en", "ja"].every((lang) => scenarios.filter((scenario) => scenario.lang === lang).length >= 2)) {
+    issues.add("need at least two questions in each language");
+  }
+  if (scenarios.filter(({ class: kind }) => kind === "valid").length < 2) issues.add("need at least two valid cases");
+  if (!scenarios.some(({ class: kind }) => kind === "out_of_scope")) issues.add("need an out-of-scope case");
+  if (!scenarios.some(({ expect }) => ["incomplete", "needs_documents"].includes(expect.outcome))) {
+    issues.add("need a missing fact or document case");
+  }
+  for (const { class: kind, expect, evidence } of scenarios) {
+    if (!expectedByClass[kind].includes(expect.outcome)) issues.add("class and outcome disagree");
+    if (kind === "out_of_scope") {
+      if (expect.must_cite || expect.must_mention.length || evidence.length) {
+        issues.add("unrelated cases must have no evidence or required wording");
+      }
+      continue;
+    }
+    if (!expect.must_cite || !expect.must_mention.length || !evidence.length) {
+      issues.add("in-scope case missing evidence, citation requirement, or required wording");
+    }
+    for (const { source, quote } of evidence) {
+      const text = sources.get(source);
+      if (text === undefined) {
+        issues.add("unknown evidence path; copy the exact source key");
+        continue;
+      }
+      const span = normalizeQuote(quote);
+      const cjk = span.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu);
+      if (span.length < 4 || (cjk && cjk.length < 4)) issues.add("evidence quote is too short");
+      else if (!text.includes(span)) issues.add("evidence quote is not a contiguous verbatim span; copy one clause from a supplied source");
+    }
+  }
+  return [...issues];
+}
+
 function rejectIfExists(path: string) {
   if (existsSync(path)) {
     throw new Error("Private suite already exists; keep it for regression / 非公開スイートは作成済みです。回帰検証用に保持してください");
@@ -63,7 +104,9 @@ on internal field names. Do not assume a fact that the resident did not supply.
 In-scope cases must cite and include one or two short literal terms likely to survive paraphrasing
 (e.g. a fee as digits or a specific document name), and one or more verbatim source clauses that
 directly support the expected action. For a clearly unrelated request, use out_of_scope with no citations,
-required terms, or evidence. Evidence quotes may have whitespace collapsed but must not be translated.
+required terms, or evidence. Copy evidence from the supplied text exactly, including the exact source key.
+Use a short, uninterrupted clause; do not join phrases from different paragraphs. Prefer the main official
+instructions for eligibility and deadlines rather than labels from a scanned form.
 
 Output schema:
 ${JSON.stringify(z.toJSONSchema(suite))}
@@ -71,10 +114,11 @@ ${JSON.stringify(z.toJSONSchema(suite))}
 Official sources (path-to-text):
 ${JSON.stringify(Object.fromEntries(sources))}`;
 
-  let feedback = "";
+  let issues: string[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     let raw: string;
     try {
+      const feedback = issues.length ? `\nPrevious draft rejected (${issues.join("; ")}). Return a new complete suite.` : "";
       raw = await model.generate(prompt + feedback);
     } catch (error) {
       const status = (error as { status?: unknown })?.status;
@@ -84,28 +128,11 @@ ${JSON.stringify(Object.fromEntries(sources))}`;
     try {
       scenarios = suite.parse(JSON.parse(raw)).scenarios;
     } catch {
-      feedback = "\nThe response did not match the schema. Return a complete JSON object with eight cases.";
+      issues = ["response did not match the eight-case JSON schema"];
       continue;
     }
-    const distinct = new Set(scenarios.map(({ input }) => normalizeQuote(input).toLowerCase()));
-    const hasCoverage = distinct.size === 8 &&
-      ["en", "ja"].every((lang) => scenarios.filter((scenario) => scenario.lang === lang).length >= 2) &&
-      scenarios.filter(({ class: kind }) => kind === "valid").length >= 2 &&
-      scenarios.some(({ class: kind }) => kind === "out_of_scope") &&
-      scenarios.some(({ expect }) => ["incomplete", "needs_documents"].includes(expect.outcome));
-    const validEvidence = scenarios.every(({ class: kind, expect, evidence }) => {
-      if (!expectedByClass[kind].includes(expect.outcome)) return false;
-      if (kind === "out_of_scope") return !expect.must_cite && !expect.must_mention.length && !evidence.length;
-      return expect.must_cite && !!expect.must_mention.length && !!evidence.length && evidence.every(({ source, quote }) => {
-        const span = normalizeQuote(quote);
-        const cjk = span.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu);
-        return span.length >= 4 && (!cjk || cjk.length >= 4) && evidenceText.get(source)?.includes(span);
-      });
-    });
-    if (!hasCoverage || !validEvidence) {
-      feedback = "\nCoverage or verbatim evidence validation failed. Return a revised complete suite following all constraints.";
-      continue;
-    }
+    issues = validationIssues(scenarios, evidenceText);
+    if (issues.length) continue;
     const jsonl = scenarios.map(({ evidence: _evidence, ...scenario }, index) => JSON.stringify({
       ...scenario, id: `blind-${index + 1}`, facts: {},
     })).join("\n") + "\n";
@@ -113,5 +140,5 @@ ${JSON.stringify(Object.fromEntries(sources))}`;
     return scenarios.length;
   }
   // Do not emit private cases, expected terms, or raw model responses to the terminal.
-  throw new Error("Private suite did not pass coverage and evidence checks / 非公開スイートの網羅性・出典確認に失敗");
+  throw new Error(`Private suite rejected / 非公開スイートを却下: ${issues.join("; ")}`);
 }

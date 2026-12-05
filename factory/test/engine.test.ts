@@ -238,12 +238,24 @@ test("private author sees only sources, retries unsupported evidence, and freeze
       unsupported[0].evidence[0].quote = "住民票の写し 1通999円";
       return JSON.stringify({ scenarios: unsupported });
     }
-    assert.match(prompt, /verbatim evidence validation failed/);
+    assert.match(prompt, /evidence quote is not a contiguous verbatim span/);
+    assert.doesNotMatch(prompt, /1通999円/);
     return JSON.stringify({ scenarios: cases });
   } };
   assert.equal(await authorHoldouts(root, id, model), 8);
   await assert.rejects(authorHoldouts(root, id, model), /already exists/);
   assert.equal(calls, 2);
+});
+
+test("private author reports a safe reason after both drafts fail", async (t) => {
+  const root = scratch(t);
+  await mockDiscovery(root);
+  const marker = "PRIVATE_DRAFT_MUST_NOT_BE_LOGGED";
+  await assert.rejects(authorHoldouts(root, id, { generate: async () => marker }), (error: Error) => {
+    assert.match(error.message, /did not match the eight-case JSON schema/);
+    assert.doesNotMatch(error.message, new RegExp(marker));
+    return true;
+  });
 });
 
 test("live Shibuya discovery, fixture compiler response, and CJK fill of the official PDF", {
