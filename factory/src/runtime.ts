@@ -122,7 +122,40 @@ export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {
       .sort((a, b) => (a.deadlines[0]?.due ?? "9999").localeCompare(b.deadlines[0]?.due ?? "9999"));
   }
 
+  /**
+   * Verbatim passages from a procedure's cached official pages that match a question, for facts the schema doesn't
+   * model (amounts, payment dates, opening hours). Each passage is an exact line of the cached source, so a citation
+   * to it passes the same G1 check as compiled citations. Matching is literal (Japanese by character pairs, other
+   * text by words), so callers should search with the official terms (e.g. 支給日, 受付時間, fee), not the raw question.
+   */
+  async function searchSources(id: string, query: string, limit = 5) {
+    // Loaded on demand so the app's bundle doesn't pull in the HTML/PDF readers unless search is used.
+    const { cachedSources, normalizeQuote } = await import("./sources.ts");
+    const sources = await cachedSources(root, requestId.parse(id));
+    const q = normalizeQuote(query).toLowerCase();
+    const terms = new Set<string>();
+    for (const word of q.split(/[\s、。,.?？!！()（）「」]+/).filter(Boolean)) {
+      if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) {
+        for (let i = 0; i + 1 < word.length; i++) terms.add(word.slice(i, i + 2));
+      } else if (word.length > 2) terms.add(word);
+    }
+    if (!terms.size) return [];
+    const hits: { source: string; quote: string; score: number }[] = [];
+    for (const [source, text] of sources) {
+      for (const line of text.split("\n")) {
+        const quote = normalizeQuote(line);
+        if (quote.length < 6 || quote.length > 400) continue;
+        const lower = quote.toLowerCase();
+        let score = 0;
+        for (const term of terms) if (lower.includes(term)) score++;
+        if (score) hits.push({ source, quote, score: score / Math.sqrt(terms.size) });
+      }
+    }
+    return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+
   return {
+    searchSources,
     planLifeEvent,
     listRequestTypes,
     getRequestType,
