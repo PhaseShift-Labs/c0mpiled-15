@@ -2,6 +2,8 @@
 
 # City Hall Factory engine
 
+See [Factory evidence](EVIDENCE.md) for the factory/product boundary and reproducible failure → fix → retest examples.
+
 From `factory/` on Node 22.18+:
 
 ```sh

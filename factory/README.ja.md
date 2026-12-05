@@ -2,6 +2,8 @@
 
 # City Hall Factory エンジン
 
+[実証記録](EVIDENCE.ja.md) ではプロダクトとの役割分担と、失敗 → 修正 → 再検証を再現できる例を紹介します。
+
 Node 22.18 以上で `factory/` から実行します。
 
 ```sh
