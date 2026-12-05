@@ -9,7 +9,9 @@ import { readJson, repoPath, sha256, writeFile, writeJson } from "./storage.ts";
 // provided_by marks evidence a city staff member supplied (a clarification or an uploaded document), as opposed to
 // a page the factory fetched from the official site. Both are hashed and citable; the app labels them differently.
 export const fileSchema = z.object({ url: z.url(), fetched_at: z.iso.datetime(), sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  provided_by: z.literal("city-staff").optional() });
+  provided_by: z.literal("city-staff").optional(),
+  // OCR text of a staff-provided scan: which engine read it, and which kept original (outside the manifest) it came from.
+  ocr: z.literal("apple-vision").optional(), from: z.string().regex(/^staff-\d+\.(?:pdf|png|jpe?g)$/).optional() });
 export const manifestSchema = fileSchema.extend({ files: z.record(z.string(), fileSchema) });
 type SourceFile = z.infer<typeof fileSchema>;
 

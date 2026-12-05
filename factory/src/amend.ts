@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
+import { ocrFile } from "./ocr.ts";
 import { download, fileSchema, manifestSchema, officialUrl, safeSnapshot } from "./sources.ts";
 import { readJson, sha256, writeFile, writeJson } from "./storage.ts";
 import { requestId } from "./types.ts";
@@ -7,7 +11,20 @@ import { requestId } from "./types.ts";
 export type Amendment =
   | { kind: "url"; url: string }
   | { kind: "note"; text: string }
-  | { kind: "pdf"; bytes: Uint8Array };
+  | { kind: "pdf"; bytes: Uint8Array }
+  | { kind: "image"; bytes: Uint8Array; ext: "png" | "jpg" | "jpeg" };
+
+/** OCR bytes in a private temp file; the scan itself is never sent anywhere. */
+async function ocrBytes(bytes: Uint8Array, ext: string) {
+  const dir = mkdtempSync(join(tmpdir(), "factory-ocr-"));
+  try {
+    const path = join(dir, `scan.${ext}`);
+    writeFileSync(path, bytes);
+    return await ocrFile(path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 async function pdfText(bytes: Uint8Array): Promise<string> {
   const pdf = await getDocumentProxy(new Uint8Array(bytes));
@@ -50,15 +67,30 @@ export async function amendSources(root: string, id: string, input: Amendment, f
     bytes = Buffer.from(text);
     meta = { url: `urn:city-staff:${id.replace("/", ":")}:${n}`, fetched_at: at, sha256: sha256(bytes), provided_by: "city-staff" };
   } else {
-    if (input.bytes.length > 10 * 1024 * 1024 || Buffer.from(input.bytes.subarray(0, 5)).toString() !== "%PDF-") {
-      throw new Error("Upload a PDF up to 10 MB / 10 MB までの PDF をアップロードしてください");
+    const ext = input.kind === "pdf" ? "pdf" : input.ext === "jpeg" ? "jpg" : input.ext;
+    const magic = Buffer.from(input.bytes.subarray(0, 8));
+    const valid = input.kind === "pdf" ? magic.subarray(0, 5).toString() === "%PDF-"
+      : ext === "png" ? magic.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+      : magic[0] === 0xff && magic[1] === 0xd8;
+    if (input.bytes.length > 10 * 1024 * 1024 || !valid) {
+      throw new Error("Upload a PDF, PNG or JPEG up to 10 MB / 10 MB までの PDF・PNG・JPEG をアップロードしてください");
     }
-    // Scanned images need OCR, which the factory doesn't do yet; say so rather than store unreadable evidence.
-    if (!(await pdfText(input.bytes))) throw new Error("This PDF is a scan without text; OCR isn't supported yet / 文字情報のないスキャン PDF です（OCR は未対応）");
     const n = next("staff");
-    name = `staff-${n}.pdf`;
-    bytes = input.bytes;
-    meta = { url: `urn:city-staff:${id.replace("/", ":")}:${n}`, fetched_at: at, sha256: sha256(bytes), provided_by: "city-staff" };
+    const urn = `urn:city-staff:${id.replace("/", ":")}:${n}`;
+    if (input.kind === "pdf" && await pdfText(input.bytes)) {
+      name = `staff-${n}.pdf`;
+      bytes = input.bytes;
+      meta = { url: urn, fetched_at: at, sha256: sha256(bytes), provided_by: "city-staff" };
+    } else {
+      // A scan or photo: read it with OCR, keep the original next to the cache, and cite the OCR text.
+      const original = `staff-${n}.${ext}`;
+      const { text } = await ocrBytes(input.bytes, ext);
+      if (text.replace(/\s/g, "").length < 4) throw new Error("No readable text found in the scan / スキャンから文字を読み取れません");
+      writeFile(root, `${dir}/${original}`, input.bytes);
+      name = `staff-${n}.txt`;
+      bytes = Buffer.from(text);
+      meta = { url: urn, fetched_at: at, sha256: sha256(bytes), provided_by: "city-staff", ocr: "apple-vision", from: original };
+    }
   }
   writeFile(root, `${dir}/${name}`, bytes);
   writeJson(root, `${dir}/source.json`, { ...manifest, files: { ...manifest.files, [name]: meta } });

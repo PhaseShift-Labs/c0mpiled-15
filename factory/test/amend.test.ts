@@ -49,6 +49,7 @@ test("staff clarifications and official links become hashed, citable evidence; s
 
   const blank = await PDFDocument.create();
   blank.addPage();
-  await assert.rejects(amendSources(root, id, { kind: "pdf", bytes: await blank.save() }), /OCR/);
+  // A blank scan goes to OCR and is refused for having no text (or OCR is unavailable off macOS).
+  await assert.rejects(amendSources(root, id, { kind: "pdf", bytes: await blank.save() }), /No readable text|OCR needs/);
   await assert.rejects(amendSources(root, id, { kind: "note", text: "short" }), /10–2,000/);
 });
