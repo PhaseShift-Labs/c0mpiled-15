@@ -1,5 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import { amendSources } from "./amend.ts";
@@ -111,6 +111,48 @@ export function existingCityFor(root: string, home: string): string | undefined 
   return undefined;
 }
 
+/**
+ * Builds started from the console outlive the console: each is spawned detached with its output in a log file, and
+ * {city, pid, started, log} is kept in runs/console-builds.json. "Running" is derived from that record (is the pid
+ * still alive?), so a restarted console still shows a build as running, with its log, and still allows one per city.
+ */
+export type ConsoleBuild = { city: string; pid: number; started: string; log: string };
+const BUILDS = "runs/console-builds.json";
+
+export function readBuilds(root: string): Record<string, ConsoleBuild> {
+  try { return JSON.parse(readFileSync(repoPath(root, BUILDS), "utf8")); } catch { return {}; }
+}
+
+function writeBuilds(root: string, builds: Record<string, ConsoleBuild>) {
+  writeJson(root, BUILDS, builds);
+}
+
+export function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+/** The city's console build if its process is still alive; a dead one's record is cleared. */
+export function activeBuild(root: string, city: string): ConsoleBuild | undefined {
+  const builds = readBuilds(root);
+  const build = builds[city];
+  if (!build) return undefined;
+  if (pidAlive(build.pid)) return build;
+  delete builds[city];
+  writeBuilds(root, builds);
+  return undefined;
+}
+
+export function recordBuild(root: string, build: ConsoleBuild) {
+  writeBuilds(root, { ...readBuilds(root), [build.city]: build });
+}
+
+/** The last lines of a city's console build log (from the file, so it survives a console restart). */
+function logTail(root: string, city: string, lines = 40): string[] {
+  try {
+    return readFileSync(repoPath(root, `runs/console-build-${city}.log`), "utf8").split("\n").filter(Boolean).slice(-lines).map((l) => l.slice(0, 300));
+  } catch { return []; }
+}
+
 export function startConsole(root: string, port = 3300) {
   // Catalog results this console has offered: a build may only use procedures picked from them.
   const offered = new Map<string, string>();
@@ -130,8 +172,7 @@ export function startConsole(root: string, port = 3300) {
   // Pre-select the real procedures: one model call when a key is set, title words otherwise.
   const triage = <T extends { title: string; url: string }>(entries: T[]) =>
     triageProcedures(entries, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined);
-  const running = new Map<string, ChildProcess>();
-  const logs = new Map<string, string[]>();
+  const isBuilding = (city: string) => !!activeBuild(root, city);
   // Site explorations in progress or done (one per city), streamed to the page through /api/state.
   type Exploration = { city: string; home: string; goal?: string; running: boolean; visited: number; found: number;
     events: (ExploreEvent & { at: string })[]; procedures?: unknown[]; error?: string; started: string };
@@ -153,7 +194,7 @@ export function startConsole(root: string, port = 3300) {
         // What discovery worked around (shown as "Auto-fixed"), and whether a person set the name.
         auto_fixes: theme?.auto_fixes ?? [], name_source: theme?.name_source ?? null,
         logo: theme?.logo && existsSync(repoPath(root, theme.logo)) ? `/api/logo?city=${city}` : null,
-        building: running.has(city),
+        building: isBuilding(city),
         procedures: runtime.listRequestTypes(city).map((bundle) => {
           const report = runtime.latestReport(bundle.id);
           const g2 = report?.version === bundle.version ? report.g2_holdouts : undefined;
@@ -193,20 +234,24 @@ export function startConsole(root: string, port = 3300) {
     return { city: c.slug, home: c.home, label: c.label, name: { en: c.name.en, ja: c.name.local }, guides, entries };
   }
 
-  /** Start `factory <args>` for a city (argv array, never a shell), one at a time per city, with its log kept. */
+  /** Start `factory <args>` for a city (argv array, never a shell), one at a time per city, detached, with its log in a file. */
   function spawnFactory(city: string, args: string[]) {
     // FACTORY_PREVIEW: the build starts the city app as soon as the first procedure is in it, for the live view.
     const env = { ...process.env, FACTORY_APP_URL: appUrlFor(city), FACTORY_PREVIEW: "1" };
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
-    running.set(city, child);
-    const lines: string[] = [];
-    logs.set(city, lines);
-    const collect = (chunk: Buffer) => lines.push(...chunk.toString("utf8").split("\n").filter(Boolean).map((l) => l.slice(0, 300)));
-    child.stdout.on("data", collect);
-    child.stderr.on("data", collect);
-    child.on("close", (code) => {
-      lines.push(`exit ${code}`);
-      running.delete(city);
+    mkdirSync(repoPath(root, "runs"), { recursive: true });
+    const log = `runs/console-build-${city}.log`;
+    const fd = openSync(repoPath(root, log), "a");
+    appendFileSync(fd, `--- ${new Date().toISOString()} factory ${args.join(" ")}\n`);
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args],
+      { cwd: root, env, stdio: ["ignore", fd, fd], detached: true });
+    closeSync(fd);
+    if (!child.pid) throw new Error("Build did not start / ビルドを開始できません");
+    child.unref();
+    recordBuild(root, { city, pid: child.pid, started: new Date().toISOString(), log });
+    child.on("exit", (code) => {
+      try { appendFileSync(repoPath(root, log), `exit ${code}\n`); } catch { /* log removed */ }
+      const builds = readBuilds(root);
+      if (builds[city]?.pid === child.pid) { delete builds[city]; writeBuilds(root, builds); }
     });
   }
 
@@ -352,7 +397,7 @@ export function startConsole(root: string, port = 3300) {
       if (req.method === "GET" && url.pathname === "/api/state") {
         return send(res, 200, { cities: cities(), runs: runs(), titles: readTitles(), explore: Object.fromEntries(explorations),
           apps: Object.fromEntries(appStarts),
-          logs: Object.fromEntries([...logs].map(([city, lines]) => [city, lines.slice(-40)])) });
+          logs: Object.fromEntries(cities().map(({ city }) => [city, logTail(root, city)]).filter(([, lines]) => lines.length)) });
       }
       if (req.method === "POST" && url.pathname === "/api/locate") {
         // City name + country in; the factory finds the official site and its procedure guides itself.
@@ -406,7 +451,7 @@ export function startConsole(root: string, port = 3300) {
       if (req.method === "POST" && url.pathname === "/api/runs") {
         const body = await readBody(req) as { city?: unknown; procedures?: unknown; gates?: unknown; fast?: unknown };
         const city = slug.parse(body?.city);
-        if (running.has(city)) return send(res, 409, { error: `A build for ${city} is already running / 実行中です` });
+        if (isBuilding(city)) return send(res, 409, { error: `A build for ${city} is already running / 実行中です` });
         if (!Array.isArray(body.procedures) || !body.procedures.length || body.procedures.length > 24) {
           return send(res, 400, { error: "Pick 1–24 procedures / 手続きを1〜24件選んでください" });
         }
@@ -433,7 +478,7 @@ export function startConsole(root: string, port = 3300) {
       if (req.method === "POST" && url.pathname === "/api/identity") {
         const body = await readBody(req) as { city?: unknown; en?: unknown; ja?: unknown; logoUrl?: unknown };
         const city = slug.parse(body?.city);
-        if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running; try again when it finishes / 実行中です` });
+        if (isBuilding(city)) return send(res, 409, { error: `A build for ${city} is running; try again when it finishes / 実行中です` });
         const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim().slice(0, 60) : undefined;
         const logoUrl = text(body.logoUrl) ? officialUrl(String(body.logoUrl).trim()).href : undefined;
         const theme = await setCityIdentity(root, city, { en: text(body.en), ja: text(body.ja), logoUrl });
@@ -446,7 +491,7 @@ export function startConsole(root: string, port = 3300) {
         const body = await readBody(req) as { id?: unknown; kind?: unknown; url?: unknown; text?: unknown };
         const id = requestId.parse(body?.id);
         const city = id.split("/")[0];
-        if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running; try again when it finishes / 実行中です` });
+        if (isBuilding(city)) return send(res, 409, { error: `A build for ${city} is running; try again when it finishes / 実行中です` });
         if (body.kind === "url" && typeof body.url === "string") {
           await amendSources(root, id, { kind: "url", url: officialUrl(body.url.trim()).href });
         } else if (body.kind === "note" && typeof body.text === "string") {
@@ -463,12 +508,12 @@ export function startConsole(root: string, port = 3300) {
         if (typeof body?.id === "string") {
           const id = requestId.parse(body.id);
           const city = id.split("/")[0];
-          if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running / 実行中です` });
+          if (isBuilding(city)) return send(res, 409, { error: `A build for ${city} is running / 実行中です` });
           rebuild(id);
           return send(res, 202, { started: true, city, id });
         }
         const city = slug.parse(body?.city);
-        if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running / 実行中です` });
+        if (isBuilding(city)) return send(res, 409, { error: `A build for ${city} is running / 実行中です` });
         // Re-assemble in place and record the outcome on the run being viewed, so its card updates.
         let ok = true;
         let detail: string;
