@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>City Hall AI Factory</title>
+<title>CityAgent Factory</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xyflow/react@12.3.6/dist/style.css">
 <link rel="stylesheet" href="/console/console.css">
 <script>
@@ -34,15 +34,15 @@ const elk = new ELK();
 
 const T = {
   en: {
-    title: "City Hall AI Factory", sub: "Official sources in, tested city apps out",
-    build: "Build a city app", lead: "Name a city. The factory finds its official sources and builds the app.",
+    title: "CityAgent Factory", sub: "",
+    build: "New city", lead: "",
     city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
     cityName: "City", country: "Country", japan: "Japan", us: "United States",
     locateHint: "Reads official government sites only.",
     find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select up to 12", more: "Options",
     gates: "Also test the app (needs the city app running)",
     start: "Build the app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open the app",
-    emptyTitle: "Nothing built yet", empty: "Name a city on the left and press Build. Each card is a step the factory takes; they light up as it works.",
+    emptyTitle: "Nothing built yet", empty: "Choose a city to start. Each step appears here as the factory works.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run" },
     run: "Factory run", cards: (n) => `${n} cards`, stepsDone: (d, n) => `${d} of ${n} steps done`, running: "The factory is working…",
@@ -59,15 +59,15 @@ const T = {
     },
   },
   ja: {
-    title: "City Hall AI Factory", sub: "公式資料から、検証済みの自治体アプリへ",
-    build: "自治体アプリをつくる", lead: "都市名を入れると、ファクトリーが公式資料を探してアプリをつくります。",
+    title: "CityAgent Factory", sub: "",
+    build: "新しい自治体", lead: "",
     city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
     cityName: "都市名（ローマ字）", country: "国", japan: "日本", us: "アメリカ合衆国",
     locateHint: "公式の行政サイトだけを読み取ります。",
     find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "オプション",
     gates: "アプリの検証も行う（自治体アプリの起動が必要）",
     start: "アプリをつくる", building: "作成中…", runs: "実行履歴", apps: "自治体アプリ", open: "アプリを開く",
-    emptyTitle: "まだ何もつくっていません", empty: "左で都市名を入れて「アプリをつくる」を押してください。カードはファクトリーの各工程で、進むにつれて色が変わります。",
+    emptyTitle: "まだ何もつくっていません", empty: "自治体を選んで始めてください。ファクトリーの各工程がここに表示されます。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行" },
     run: "ファクトリーの実行", cards: (n) => `カード${n}枚`, stepsDone: (d, n) => `${n}工程中${d}工程が完了`, running: "ファクトリーが作業中…",
@@ -404,7 +404,7 @@ function App() {
   <div className="layout">
   <aside className="panel left glass">
     <h2>${t.build}</h2>
-    <p className="lead">${t.lead}</p>
+    ${t.lead && html`<p className="lead">${t.lead}</p>`}
     <label className="field"><span>${t.cityName}</span><input id="cityName" type="text" value=${cityName} onInput=${(e) => setCityName(e.target.value)} /></label>
     <label className="field"><span>${t.country}</span>
       <select id="country" value=${country} onChange=${(e) => setCountry(e.target.value)}>

@@ -1,6 +1,6 @@
 **English** | [日本語](README.ja.md)
 
-# City Hall Factory engine
+# CityAgent Factory
 
 See [Factory evidence](EVIDENCE.md) for the factory/product boundary and reproducible failure → fix → retest examples.
 
