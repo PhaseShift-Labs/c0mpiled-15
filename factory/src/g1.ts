@@ -3,7 +3,8 @@ import type { RequestType } from "./types.ts";
 
 export function verifyCitations(bundle: RequestType, sources: ReadonlyMap<string, string>) {
   const errors: string[] = [];
-  const refs = [bundle.department, ...bundle.channels, ...bundle.intake, ...bundle.documents, ...bundle.rules];
+  const refs = [bundle.department, ...bundle.channels, ...bundle.intake, ...bundle.documents, ...bundle.rules,
+    ...(bundle.deadlines ?? [])];
   const missing = [...new Set(refs.map(({ cite }) => cite))].filter((cite) => !Object.hasOwn(bundle.citations, cite));
   for (const cite of missing) errors.push(`Missing citation / 引用なし: ${cite}`);
   let verbatim = 0;

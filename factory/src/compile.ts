@@ -54,6 +54,11 @@ Cite everything in department, channels, intake, documents and rules. Do not cit
 requirement. Optionally set form.pdf to a path in the fillable PDF field map below, and map only those
 labels to cited intake keys. Use the enclosing label to distinguish the applicant from the subject or spouse.
 Leave signatures and unverified layouts blank.
+Set life_events to the resident situations this procedure belongs to (e.g. moving_in for a move-in notification,
+having_a_child for child allowance, building_or_renovating for a building permit, certificates for a certificate copy).
+Emit deadlines only for an explicit period the sources state relative to an event (e.g. "within 14 days of moving in"
+→ event moving_in, within_days 14), each with a bilingual label and a citation quoting that period. Omit deadlines
+the sources don't state; never infer one.
 
 Fillable PDF field names (JSON path-to-names map):
 ${JSON.stringify(Object.fromEntries(formFields))}

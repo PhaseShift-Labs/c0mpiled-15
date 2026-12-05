@@ -99,7 +99,28 @@ export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {
     return latest;
   }
 
+  /**
+   * A resident's to-do list for a life event in this city: every procedure tagged with the event, and the
+   * source-stated deadline converted to a date. Deadlines without a source don't exist here.
+   */
+  function planLifeEvent(city: string, event: string, eventDate: string) {
+    const start = new Date(`${eventDate}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || Number.isNaN(start.getTime())) throw new Error("eventDate must be YYYY-MM-DD");
+    return listRequestTypes(city)
+      .filter((bundle) => bundle.life_events?.includes(event as never) || bundle.deadlines?.some((d) => d.event === event))
+      .map((bundle) => ({
+        id: bundle.id, title: bundle.title,
+        deadlines: (bundle.deadlines ?? []).filter((d) => d.event === event).map((d) => ({
+          id: d.id, label: d.label, within_days: d.within_days,
+          due: new Date(start.getTime() + d.within_days * 86_400_000).toISOString().slice(0, 10),
+          citation: bundle.citations[d.cite],
+        })),
+      }))
+      .sort((a, b) => (a.deadlines[0]?.due ?? "9999").localeCompare(b.deadlines[0]?.due ?? "9999"));
+  }
+
   return {
+    planLifeEvent,
     listRequestTypes,
     getRequestType,
     check: (id: string, facts: Facts) => checkBundle(getRequestType(id), facts),
@@ -110,4 +131,19 @@ export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {
   };
 }
 
-export const { listRequestTypes, getRequestType, check, fillForm, getTheme, latestReport } = createRuntime();
+export const { listRequestTypes, getRequestType, check, fillForm, getTheme, latestReport, planLifeEvent } = createRuntime();
+
+/** An iCalendar file of all-day reminders, one per dated deadline, for any calendar app. */
+export function deadlinesIcs(plan: ReturnType<typeof planLifeEvent>, lang: "en" | "ja", stamp = new Date()): string {
+  const escape = (text: string) => text.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
+  const day = (iso: string) => iso.replaceAll("-", "");
+  const now = stamp.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const events = plan.flatMap((item) => item.deadlines.map((d) => [
+    "BEGIN:VEVENT", `UID:${item.id.replace("/", "-")}-${d.id}-${d.due}@city-hall-factory`, `DTSTAMP:${now}`,
+    `DTSTART;VALUE=DATE:${day(d.due)}`, `SUMMARY:${escape(`${d.label[lang]} · ${item.title[lang]}`)}`,
+    ...(d.citation ? [`DESCRIPTION:${escape(`${d.citation.quote}`)}`] : []),
+    "BEGIN:VALARM", "TRIGGER:-P3D", "ACTION:DISPLAY", `DESCRIPTION:${escape(d.label[lang])}`, "END:VALARM",
+    "END:VEVENT",
+  ].join("\r\n")));
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//City Hall AI Factory//EN", ...events, "END:VCALENDAR", ""].join("\r\n");
+}

@@ -10,6 +10,11 @@ const severity = z.enum(["blocking", "advisory"]);
 const inputType = z.enum(["enum", "text", "number", "boolean", "date"]);
 export const decisionOutcomeSchema = z.enum(["valid", "incomplete", "needs_documents", "should_reject", "out_of_scope"]);
 
+export const lifeEvent = z.enum([
+  "moving_in", "moving_out", "having_a_child", "starting_a_business", "building_or_renovating",
+  "taxes", "certificates", "other",
+]);
+
 export const requestTypeSchema = z.object({
   id: requestId,
   version: z.number().int().positive(),
@@ -31,6 +36,13 @@ export const requestTypeSchema = z.object({
   })),
   documents: z.array(z.object({ key: text, label: localized, cite: text })),
   form: z.object({ pdf: text, fields: z.record(text, text) }).optional(),
+  // Optional: older bundles predate these. Both are cited like every other fact.
+  // Life events let a city app group procedures by what's happening in the resident's life.
+  life_events: z.array(lifeEvent).optional(),
+  // Deadlines stated by the source, relative to a resident's event (e.g. 14 days after moving in).
+  deadlines: z.array(z.object({
+    id: slug, label: localized, event: lifeEvent, within_days: z.number().int().positive().max(3660), cite: text,
+  })).optional(),
   citations: z.record(text, citation),
 });
 
