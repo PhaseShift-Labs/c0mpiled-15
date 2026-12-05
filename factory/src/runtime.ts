@@ -58,7 +58,7 @@ export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {
     const path = repoPath(root, `bundles/${slug.parse(city)}`);
     try {
       return readdirSync(path, { withFileTypes: true })
-        .filter((file) => file.isFile() && file.name !== "theme.json" && file.name.endsWith(".json"))
+        .filter((file) => file.isFile() && file.name !== "theme.json" && !file.name.startsWith("intro-") && file.name.endsWith(".json"))
         .flatMap((file) => {
           // One malformed bundle must not take down every procedure in the city.
           try {
