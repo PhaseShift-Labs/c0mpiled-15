@@ -12,7 +12,9 @@ const T = {
     agrees: (n) => `judge agrees on ${n}`, all: "All", failed: "Failed", resident: "Resident", app: "City app",
     decision: "Decision", wording: "Wording", citation: "Citation", judge: "Judge", fixedBy: "Fixed by",
     expected: (e, s) => `expected ${e}, app said ${s}`, mustMention: (w) => `must mention ${w}`, mustCite: "must cite an official source",
-    none: "No visible test results yet. Run the app's tests from a build with private tests turned on.",
+    none: "No visible tests yet for this procedure.", notRun: "Not run yet: these are the questions the app will be tested on.",
+    expectedOutcome: "Expected", evidence: "From the official page", hiddenScore: (p, n) => `Hidden validation: ${p} of ${n} passed`,
+    hiddenWhy: "The hidden set is written the same way but never shown, so fixes can't be tuned to it: it measures whether the app generalises.",
     loading: "Loading tests…", noAnswer: "No answer recorded.", hiddenNote: "Hidden tests are scored separately and never shown.",
     verdict: { agree: "Agrees", disagree: "Disagrees", unsure: "Unsure" }, faithful: "faithful to the source", helpful: "answers the question",
     outcome: { valid: "valid", guidance: "guidance", incomplete: "needs more details", needs_documents: "needs documents",
@@ -27,7 +29,9 @@ const T = {
     agrees: (n) => `判定モデルの同意 ${n}件`, all: "すべて", failed: "不合格", resident: "住民", app: "自治体アプリ",
     decision: "判定", wording: "必要な語句", citation: "出典", judge: "判定モデル", fixedBy: "対応",
     expected: (e, s) => `期待: ${e}／アプリ: ${s}`, mustMention: (w) => `「${w}」への言及が必要`, mustCite: "公式出典の提示が必要",
-    none: "公開テストの結果はまだありません。非公開テストを有効にしてビルドすると表示されます。",
+    none: "この手続きの公開テストはまだありません。", notRun: "未実行: アプリはこれらの質問で検証されます。",
+    expectedOutcome: "期待される結果", evidence: "公式ページより", hiddenScore: (p, n) => `非公開の検証テスト: ${n}件中${p}件合格`,
+    hiddenWhy: "非公開テストは同じ方法で作成しますが内容は表示しません。修正がテストに合わせ込まれないようにし、アプリが汎用的に正しく動くかを測ります。",
     loading: "テストを読み込み中…", noAnswer: "回答の記録がありません。", hiddenNote: "非公開テストは別に採点し、内容は表示しません。",
     verdict: { agree: "同意", disagree: "不同意", unsure: "判断保留" }, faithful: "出典に忠実", helpful: "質問に回答",
     outcome: { valid: "適合", guidance: "案内", incomplete: "情報不足", needs_documents: "書類が必要",
@@ -42,7 +46,12 @@ const T = {
 const FIX = { rule_wrong_decision: "repair", app_wrong_decision: "app", app_missing_wording: "app", app_missing_citation: "app", app_unreachable: "operations" };
 
 const style = `
-.tests { position: absolute; inset: 0; overflow: auto; padding: 8px 12px 40px; }
+.tests { position: absolute; inset: 0; overflow: auto; padding: 4px 16px 40px; }
+.tcase .expect { font-size: 12.5px; color: var(--text-2); display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; }
+.tcase .ev { margin-top: 8px; font-size: 12.5px; color: var(--text-2); padding: 8px 10px; border-radius: 10px; background: rgba(var(--ink), .04); }
+.tcase .ev span { display: block; font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
+.tests .hidden-box { max-width: 880px; margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: rgba(var(--ink), .04); font-size: 13px; }
+.tests .hidden-box p { margin: 4px 0 0; color: var(--text-3); font-size: 12.5px; }
 .tests-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .tests-head a { color: var(--text-3); cursor: pointer; font-size: 12.5px; text-decoration: none; }
 .tests-head h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
@@ -73,37 +82,41 @@ const style = `
 
 const mark = (ok) => html`<span className="mark">${ok ? "✓" : "✕"}</span>`;
 
-function Case({ c, t, lang }) {
-  const said = t.outcome[c.observed ?? "none"] ?? c.observed ?? t.outcome.none;
-  const expected = t.outcome[c.expected.outcome] ?? c.expected.outcome;
+// One visible test: the question, what is expected (with the official evidence), and, once the app was tested,
+// its answer, the three checks that make the score, who fixes a failure, and the judge's opinion.
+function Case({ c, r, t, lang }) {
+  const expected = t.outcome[c.expect.outcome] ?? c.expect.outcome;
+  const said = r ? (t.outcome[r.observed ?? "none"] ?? r.observed ?? t.outcome.none) : null;
   return html`<article className="tcase">
     <div className="row"><span className="who">${t.resident}<span className="lang">${c.lang.toUpperCase()}</span></span>
       <div className="bubble">${c.input}</div></div>
-    <div className="row"><span className="who">${t.app}</span>
+    <div className="expect"><span>${t.expectedOutcome}: <b>${expected}</b></span>
+      ${c.expect.must_mention.length > 0 && html`<span>${t.mustMention(c.expect.must_mention.join(lang === "ja" ? "・" : ", "))}</span>`}
+      ${c.expect.must_cite && html`<span>${t.mustCite}</span>`}</div>
+    ${c.evidence.filter((e) => e.quote).map((e, i) => html`<div className="ev" key=${i}><span>${t.evidence}</span>“${e.quote}”</div>`)}
+    ${r && html`<div className="row"><span className="who">${t.app}</span>
       <div className="bubble app">
-        <span className=${`pill ${c.pass ? "passed" : "failed"}`}>${said}</span>
-        <div style=${{ marginTop: 6 }}>${c.answer || t.noAnswer}</div>
-        ${c.citations.length > 0 && html`<div className="chips">${c.citations.map((x, i) => x.href
+        <span className=${`pill ${r.pass ? "passed" : "failed"}`}>${said}</span>
+        <div style=${{ marginTop: 6 }}>${r.answer || t.noAnswer}</div>
+        ${(r.citations ?? []).length > 0 && html`<div className="chips">${r.citations.map((x, i) => x.href
           ? html`<a key=${i} className="chip" href=${x.href} target="_blank" rel="noopener" title=${x.quote ?? x.label}>${x.quote ? `“${x.quote}”` : x.label}</a>`
           : html`<span key=${i} className="chip" title=${x.label}>${x.quote ? `“${x.quote}”` : x.label}</span>`)}</div>`}
       </div></div>
     <div className="checks">
-      <span className=${`check ${c.checks.outcome ? "ok" : "bad"}`}>${mark(c.checks.outcome)}${t.decision}
-        ${!c.checks.outcome && html`<span className="note">${t.expected(expected, said)}</span>`}</span>
-      <span className=${`check ${c.checks.wording ? "ok" : "bad"}`}>${mark(c.checks.wording)}${t.wording}
-        ${!c.checks.wording && html`<span className="note">${t.mustMention(c.expected.must_mention.join(lang === "ja" ? "・" : ", "))}</span>`}</span>
-      <span className=${`check ${c.checks.citation ? "ok" : "bad"}`}>${mark(c.checks.citation)}${t.citation}
-        ${!c.checks.citation && html`<span className="note">${t.mustCite}</span>`}</span>
+      <span className=${`check ${r.checks.outcome ? "ok" : "bad"}`}>${mark(r.checks.outcome)}${t.decision}
+        ${!r.checks.outcome && html`<span className="note">${t.expected(expected, said)}</span>`}</span>
+      <span className=${`check ${r.checks.wording ? "ok" : "bad"}`}>${mark(r.checks.wording)}${t.wording}</span>
+      <span className=${`check ${r.checks.citation ? "ok" : "bad"}`}>${mark(r.checks.citation)}${t.citation}</span>
     </div>
-    ${c.kind && html`<div className="kind">${t.kinds[c.kind]} · ${t.fixedBy}: <b>${t.fix[FIX[c.kind]]}</b></div>`}
-    ${c.judge && html`<div className="judge"><span>${t.judge}:</span>
-      <span className=${`pill ${c.judge.verdict === "agree" ? "passed" : c.judge.verdict === "disagree" ? "failed" : "waiting"}`}>${t.verdict[c.judge.verdict]}</span>
-      <span className="note">${[c.judge.faithful && t.faithful, c.judge.helpful && t.helpful].filter(Boolean).join(" · ")}</span>
-      <span>${c.judge.reason}</span></div>`}
+    ${r.kind && html`<div className="kind">${t.kinds[r.kind]} · ${t.fixedBy}: <b>${t.fix[FIX[r.kind]]}</b></div>`}
+    ${r.judge && html`<div className="judge"><span>${t.judge}:</span>
+      <span className=${`pill ${r.judge.verdict === "agree" ? "passed" : r.judge.verdict === "disagree" ? "failed" : "waiting"}`}>${t.verdict[r.judge.verdict]}</span>
+      <span className="note">${[r.judge.faithful && t.faithful, r.judge.helpful && t.helpful].filter(Boolean).join(" · ")}</span>
+      <span>${r.judge.reason}</span></div>`}`}
   </article>`;
 }
 
-export function TestsView({ id, lang, onBack }) {
+export function TestsView({ id, lang, onBack, procedures, onPick }) {
   const t = T[lang];
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -118,32 +131,37 @@ export function TestsView({ id, lang, onBack }) {
     }
   }, []);
   useEffect(() => {
+    if (!id) return;
     setData(null); setError("");
-    fetch(`/api/bundle?id=${encodeURIComponent(id)}`).then((r) => r.json().then((b) => r.ok ? setData(b) : setError(b.error ?? "error")))
+    fetch(`/api/tests?id=${encodeURIComponent(id)}`).then((r) => r.json().then((b) => r.ok ? setData(b) : setError(b.error ?? "error")))
       .catch((e) => setError(String(e)));
   }, [id]);
 
-  const visible = data?.report?.g2_visible;
-  const cases = visible?.cases ?? [];
-  const shown = only === "failed" ? cases.filter((c) => !c.pass) : cases;
-  const agrees = cases.filter((c) => c.judge?.verdict === "agree").length;
-  const title = data?.bundle?.title?.[lang] ?? id;
+  const results = new Map((data?.visible?.cases ?? []).map((c) => [c.id, c]));
+  const cases = data?.cases ?? [];
+  const merged = cases.map((c) => ({ c, r: results.get(c.id) }));
+  const shown = only === "failed" ? merged.filter(({ r }) => r && !r.pass) : merged;
+  const agrees = [...results.values()].filter((c) => c.judge?.verdict === "agree").length;
+  const title = data?.title?.[lang] ?? id;
 
   return html`<div className="tests">
     <div className="tests-head">
-      <a onClick=${onBack}>${t.back}</a>
+      ${onBack && html`<a onClick=${onBack}>${t.back}</a>`}
+      ${procedures?.length > 1 && html`<label className="field" style=${{ maxWidth: 520 }}><select value=${id} onChange=${(e) => onPick?.(e.target.value)}>
+        ${procedures.map((p) => html`<option key=${p.id} value=${p.id}>${p.title}</option>`)}</select></label>`}
       <h1>${t.title} · ${title}</h1>
-      ${visible && html`<div className="sub">
-        <span>${t.passed(visible.passed, visible.total)}${cases.some((c) => c.judge) ? ` · ${t.agrees(agrees)}` : ""}</span>
-        <span className="tests-filter">
-          <button className=${only === "all" ? "on" : ""} onClick=${() => setOnly("all")}>${t.all}</button>
-          <button className=${only === "failed" ? "on" : ""} onClick=${() => setOnly("failed")}>${t.failed} (${cases.filter((c) => !c.pass).length})</button>
-        </span>
-        <span className="note">${t.hiddenNote}</span>
-      </div>`}
+      <div className="sub">
+        ${data?.visible ? html`<span>${t.passed(data.visible.passed, data.visible.total)}${results.size && [...results.values()].some((c) => c.judge) ? ` · ${t.agrees(agrees)}` : ""}</span>
+          <span className="tests-filter">
+            <button className=${only === "all" ? "on" : ""} onClick=${() => setOnly("all")}>${t.all}</button>
+            <button className=${only === "failed" ? "on" : ""} onClick=${() => setOnly("failed")}>${t.failed} (${[...results.values()].filter((c) => !c.pass).length})</button>
+          </span>` : data && cases.length ? html`<span>${t.notRun}</span>` : ""}
+      </div>
     </div>
-    ${error ? html`<p className="err">${error}</p>` : !data ? html`<p className="empty-note">${t.loading}</p>`
+    ${data?.hidden && html`<div className="hidden-box"><b>${t.hiddenScore(data.hidden.passed, data.hidden.total)}</b><p>${t.hiddenWhy}</p></div>`}
+    ${!data?.hidden && data && html`<div className="hidden-box"><p style=${{ margin: 0 }}>${t.hiddenWhy}</p></div>`}
+    ${error ? html`<p className="err">${error}</p>` : !id ? null : !data ? html`<p className="empty-note">${t.loading}</p>`
       : !cases.length ? html`<p className="empty-note">${t.none}</p>`
-      : shown.map((c) => html`<${Case} key=${c.id} c=${c} t=${t} lang=${lang} />`)}
+      : shown.map(({ c, r }) => html`<${Case} key=${c.id} c=${c} r=${r} t=${t} lang=${lang} />`)}
   </div>`;
 }

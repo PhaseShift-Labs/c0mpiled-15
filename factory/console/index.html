@@ -49,7 +49,8 @@ const T = {
     locateHint: "Reads official government sites only.",
     find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select all", clear: "Clear", likely: (n) => `${n} likely procedure${n === 1 ? "" : "s"} selected`, otherPages: (n) => `Other pages on this guide (${n})`, noLikely: "This page lists advice and news rather than procedures. Try another guide above.", officialPage: "Official page", more: "Options",
     fast: "Fast build: faster model, open the app first, test after", testingBg: "Testing in the background…", buildingApp: "Building…",
-    gates: "Also test the app (needs the city app running)",
+    gates: "Run tests (visible and hidden) on the built app", viewActivity: "Activity", viewTests: "Tests",
+    details: "Details", hideDetails: "Hide details", latest: "Latest",
     start: (n) => `Build ${n} procedure${n === 1 ? "" : "s"}`, building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
     emptyTitle: "Start with a city", empty: "Enter a city, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
     viewMap: "Map", viewLive: "Live app", activity: (n) => `Activity (${n})`, noActivity: "Nothing has happened yet.",
@@ -92,7 +93,8 @@ const T = {
     locateHint: "公式の行政サイトだけを読み取ります。",
     find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "すべて選択", clear: "クリア", likely: (n) => `手続きと思われる${n}件を選択済み`, otherPages: (n) => `この案内ページのその他のリンク（${n}件）`, noLikely: "このページは手続きではなく案内やお知らせの一覧です。上で別の案内ページを選んでください。", officialPage: "公式ページ", more: "オプション",
     fast: "高速ビルド：速いモデルでまずアプリを公開し、テストは後で実行", testingBg: "バックグラウンドで検証中…", buildingApp: "作成中…",
-    gates: "アプリの検証も行う（自治体アプリの起動が必要）",
+    gates: "テストを実行（公開・非公開）", viewActivity: "アクティビティ", viewTests: "テスト",
+    details: "詳細", hideDetails: "詳細を隠す", latest: "最新",
     start: (n) => `${n}件の手続きをつくる`, building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
     emptyTitle: "自治体から始める", empty: "自治体名を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
     viewMap: "マップ", viewLive: "ライブアプリ", activity: (n) => `アクティビティ（${n}）`, noActivity: "まだ何も起きていません。",
@@ -434,7 +436,8 @@ function App() {
   const [locating, setLocating] = useState(false);
   const [entries, setEntries] = useState([]);
   const [picked, setPicked] = useState(new Set());
-  const [gates, setGates] = useState(false);
+  // Tests run by default: builds start the city app themselves now.
+  const [gates, setGates] = useState(true);
   const [fast, setFast] = useState(true);
   const [guideUrl, setGuideUrl] = useState(null);
   const [goal, setGoal] = useState("");
@@ -456,7 +459,8 @@ function App() {
   const [focus, setFocus] = useState(null);
   const [selected, setSelected] = useState(null);
   const [schemaId, setSchemaId] = useState(null);
-  const [testsId, setTestsId] = useState(null);
+  // Tests now live in the main area's Tests tab; this opens it on one procedure.
+  const openTests = (id) => { setSchemaId(null); setTestsPick(id); setView("tests"); };
   // Optional edits (never required): which form is open, its fields, and the last result message.
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({});
@@ -464,7 +468,10 @@ function App() {
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
   // Map or live app in the canvas; the activity drawer opens over the bottom of either.
   const [view, setView] = useState("map");
-  const [actOpen, setActOpen] = useState(false);
+  // The Details pane: open on wide screens; on narrower ones it opens when a card is selected.
+  const wide = () => typeof window !== "undefined" && window.innerWidth >= 1440;
+  const [detailsOpen, setDetailsOpen] = useState(wide());
+  const [testsPick, setTestsPick] = useState(null);
   const actRef = useRef(null);
   const [serving, setServing] = useState(false);
   const [frameKey, setFrameKey] = useState(0);
@@ -625,7 +632,7 @@ function App() {
   function useLocated(body) {
     // The slug is for the API and builds; the field keeps what the person typed, tidied up.
     setLocated(body); setCandidates([]); setGuideUrl(null); setCity(body.city); setEntries(body.entries); setPicked(preselect(body.entries));
-    setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
+    setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null);
     // The explorer is the default way to find procedures; the guide picker stays as a fallback.
     startExplore(body.city, body.home);
   }
@@ -671,7 +678,7 @@ function App() {
     const body = await r.json();
     setBusy(false);
     if (!r.ok) return setError(body.error);
-    setRunDir(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
+    setRunDir(null); setFocus(null); setSelected(null); setSchemaId(null);
     setFollow({ city: body.city ?? city, since: Date.now() });
     setTimeout(refresh, 600);
   }
@@ -747,7 +754,7 @@ function App() {
     <div className="brand"><span className="mark"><${Icon} name="factory" /></span>${t.title}</div>
     ${summary && html`<nav className="crumbs" aria-label="breadcrumb">
       <span className="sep">/</span>
-      <button className=${!focus && !schemaId ? "cur" : ""} onClick=${() => { setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null); }}>${cityLabel} · ${t.all}</button>
+      <button className=${!focus && !schemaId ? "cur" : ""} onClick=${() => { setFocus(null); setSelected(null); setSchemaId(null); }}>${cityLabel} · ${t.all}</button>
       ${focus && html`<span className="sep">/</span><button className=${schemaId ? "" : "cur"} onClick=${() => setSchemaId(null)}>${focusTitle}</button>`}
       ${schemaId && html`<span className="sep">/</span><button className="cur">${t.stages.compile[0]}</button>`}
     </nav>`}
@@ -755,7 +762,7 @@ function App() {
     <button className="btn icon" aria-label=${t.theme} title=${t.theme} onClick=${() => setTheme(theme === "dark" ? "light" : "dark")}><${Icon} name=${theme === "dark" ? "sun" : "moon"} /></button>
     <button className="btn soft" onClick=${() => setLang(lang === "en" ? "ja" : "en")}>${lang === "en" ? "日本語" : "English"}</button>
   </header>
-  <div className="layout">
+  <div className=${`layout ${detailsOpen ? "" : "no-details"}`}>
   <aside className="panel left glass">
     <h2>${t.build}</h2>
     ${t.lead && html`<p className="lead">${t.lead}</p>`}
@@ -811,28 +818,29 @@ function App() {
       <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
     </details>
     ${state.runs.length > 0 && html`<details className="earlier"><summary>${t.earlier(state.runs.length)}</summary>
-    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null); }}>
+    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); }}>
       <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? cityName(r.city)}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
   </aside>
   <main id="stage">
-    ${testsId ? html`<${TestsView} id=${testsId} lang=${lang} onBack=${() => setTestsId(null)} />`
-      : schemaId ? html`<${SchemaView} id=${schemaId} lang=${lang} onBack=${() => setSchemaId(null)} />` : summary ? html`
+    ${schemaId ? html`<${SchemaView} id=${schemaId} lang=${lang} onBack=${() => setSchemaId(null)} />` : summary ? html`
       <div className="context">
         <div className="grow">
           <span className="k"><${Icon} name="factory" /> ${t.run} · ${fmt(run.events[0]?.at)} · ${t.cards(graph.nodes.length)}</span>
           <h1>${cityInfo?.logo && html`<img src=${cityInfo.logo} alt="" />`}${focus ? focusTitle : cityLabel}</h1>
           <p>${summary.end ? t.stepsDone(headline.done, headline.total) : `${t.running} ${t.stepsDone(headline.done, headline.total)}`}${summary.startedAt ? ` · ${summary.end?.at ? duration(Date.parse(summary.end.at) - summary.startedAt) : summary.end ? "" : duration(Date.now() - summary.startedAt)}` : ""}</p>
           <div className="progress" aria-hidden="true"><i style=${{ width: `${headline.total ? (headline.done / headline.total) * 100 : 0}%` }}></i></div>
-          <div className="scores">${score(t.quotes, headline.quotes)}${headline.visibleTarget
-            ? html`<button className="score-link" title=${t.tests} onClick=${() => { setSchemaId(null); setTestsId(headline.visibleTarget); }}>${score(t.visible, headline.visible)}</button>`
-            : score(t.visible, headline.visible)}${score(t.hidden, headline.hidden)}</div>
+          <div className="scores">${score(t.quotes, headline.quotes)}<button className="score-link" title=${t.tests} onClick=${() => openTests(headline.visibleTarget ?? summary.procedures[0])}>${score(t.visible, headline.visible)}</button><button className="score-link" title=${t.tests} onClick=${() => openTests(headline.visibleTarget ?? summary.procedures[0])}>${score(t.hidden, headline.hidden)}</button></div>
+          ${activity.length > 0 && html`<button className="latest" onClick=${() => setView("activity")} title=${t.viewActivity}>
+            ${!summary.end && html`<span className="dot started"></span>`}<span className="k">${t.latest}</span>
+            <span className="txt">${titleFor(activity[0].id)} · ${activityLine(activity[0], lang)}</span></button>`}
         </div>
         <div className="ctx-actions">
           <div className="seg" role="tablist" aria-label=${t.viewMap}>
-            <button role="tab" aria-selected=${view === "map"} className=${view === "map" ? "cur" : ""} onClick=${() => setView("map")}>${t.viewMap}</button>
-            <button role="tab" aria-selected=${view === "live"} className=${view === "live" ? "cur" : ""} onClick=${() => setView("live")}>${t.viewLive}</button>
+            ${[["map", t.viewMap], ["live", t.viewLive], ["activity", `${t.viewActivity} (${activity.length})`], ["tests", t.viewTests]].map(([k, label]) =>
+              html`<button key=${k} role="tab" aria-selected=${view === k} className=${view === k ? "cur" : ""} onClick=${() => setView(k)}>${label}</button>`)}
           </div>
           ${headline.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
+          <button className="btn soft" aria-pressed=${detailsOpen} onClick=${() => setDetailsOpen(!detailsOpen)}>${detailsOpen ? t.hideDetails : t.details}</button>
         </div>
       </div>
       ${view === "live" ? html`<div className="flow live">
@@ -847,30 +855,31 @@ function App() {
               }}>${t.startApp}</button>`}
               ${appInfo.error && html`<p className="err">${t.appStartFailed} ${appInfo.error}</p>`}</div>`}
         ${appUrl && html`<div className="live-badge" role="status">${!summary.end && html`<span className="dot started"></span>`}${t.liveSoFar(procsSoFar, !!summary.end)}</div>`}
-      </div>` : html`<div className="flow" ref=${flowBox}>
-        <${ReactFlow} key=${layoutKey} nodes=${graph.nodes} edges=${graph.edges} nodeTypes=${nodeTypes} onInit=${(inst) => { flow.current = inst; }}
-          fitView fitViewOptions=${{ padding: 0.14, maxZoom: 1.1 }}
-          minZoom=${0.2} maxZoom=${1.6} nodesDraggable=${false} nodesConnectable=${false} zoomOnDoubleClick=${false} proOptions=${{ hideAttribution: true }}
-          onNodeClick=${(_, n) => setSelected(n.id)} onPaneClick=${() => setSelected(null)}
-          onNodeDoubleClick=${(_, n) => { if (n.data.focusable) { setFocus(n.data.focusable); setSelected(null); } else if (n.data.app) window.open(n.data.app, "_blank"); }}>
-          <${Controls} showInteractive=${false} position="bottom-right" />
-        </${ReactFlow}>
-      </div>`}
-      <div className=${`activity ${actOpen ? "open" : ""}`}>
-        <button className="act-toggle" aria-expanded=${actOpen} onClick=${() => setActOpen(!actOpen)}>
-          ${!summary.end && html`<span className="dot started"></span>`}${t.activity(activity.length)}<span className="chev">${actOpen ? "▾" : "▴"}</span></button>
-        ${actOpen && html`<ol className="act-list" ref=${actRef}>${activity.length ? activity.map((e, i) => {
+      </div>` : view === "activity" ? html`<div className="flow activity-tab">
+        <ol className="act-list" ref=${actRef}>${activity.length ? activity.map((e, i) => {
           const st = e.status === "failed" && /^Skipped/.test(e.detail ?? "") ? "held" : e.status;
           return html`<li key=${i} className=${`act ${st}`}>
             <span className="when">${fmtSec(e.at)}</span>
             <span className=${`mark ${st}`} aria-hidden="true">${st === "passed" ? "✓" : st === "failed" ? "✕" : st === "held" ? "↪" : st === "started" ? "•" : "·"}</span>
             <span className="who">${titleFor(e.id)}</span>
             <span className="what">${activityLine(e, lang)}</span></li>`; })
-          : html`<li className="act"><span className="what">${t.noActivity}</span></li>`}</ol>`}
+          : html`<li className="act"><span className="what">${t.noActivity}</span></li>`}</ol>
+      </div>` : view === "tests" ? html`<div className="flow tests-tab">
+        <${TestsView} id=${testsPick ?? summary.procedures[0]} lang=${lang} procedures=${summary.procedures.map((id) => ({ id, title: titleFor(id) }))} onPick=${setTestsPick} />
+      </div>` : html`<div className="flow" ref=${flowBox}>
+        <${ReactFlow} key=${layoutKey} nodes=${graph.nodes} edges=${graph.edges} nodeTypes=${nodeTypes} onInit=${(inst) => { flow.current = inst; }}
+          fitView fitViewOptions=${{ padding: 0.14, maxZoom: 1.1 }}
+          minZoom=${0.2} maxZoom=${1.6} nodesDraggable=${false} nodesConnectable=${false} zoomOnDoubleClick=${false} proOptions=${{ hideAttribution: true }}
+          onNodeClick=${(_, n) => { setSelected(n.id); setDetailsOpen(true); }} onPaneClick=${() => setSelected(null)}
+          onNodeDoubleClick=${(_, n) => { if (n.data.focusable) { setFocus(n.data.focusable); setSelected(null); } else if (n.data.app) window.open(n.data.app, "_blank"); }}>
+          <${Controls} showInteractive=${false} position="bottom-right" />
+        </${ReactFlow}>
+      </div>`}
       </div>` : html`<div className="empty"><div><b>${t.emptyTitle}</b>${t.empty}</div></div>`}
   </main>
-  <aside className="panel right glass inspect">
-    <h2>${t.detail}</h2>
+  ${detailsOpen && html`<aside className="panel right glass inspect">
+    <div className="row between" style=${{ margin: 0 }}><h2 style=${{ margin: 0 }}>${t.detail}</h2>
+      <button className="btn icon" aria-label=${t.hideDetails} title=${t.hideDetails} onClick=${() => setDetailsOpen(false)}>×</button></div>
     ${sel ? html`<div>
         <div className="kick"><span className="ico" style=${{ "--c": `var(${STAGE_COLOR[sel.data.icon] ?? "--n-proc"})`, width: 24, height: 24, borderRadius: 8 }}><${Icon} name=${sel.data.icon} /></span>${sel.data.kicker || t.stages[sel.data.stage]?.[0] || ""}</div>
         <h3>${sel.data.title}</h3>
@@ -884,7 +893,7 @@ function App() {
         <div className="actions">
           ${(() => { const id = specFor(sel); return id && cityInfo?.procedures.some((p) => p.id === id) && html`<button className="btn primary" onClick=${() => setSchemaId(id)}>${t.schema}</button>`; })()}
           ${(() => { const id = sel.data.stage === "gate" ? sel.data.owner : sel.data.focusable;
-            return id && cityInfo?.procedures.some((p) => p.id === id && p.g2_visible) && html`<button className="btn" onClick=${() => { setSchemaId(null); setTestsId(id); }}>${t.tests}</button>`; })()}
+            return id && cityInfo?.procedures.some((p) => p.id === id) && html`<button className="btn" onClick=${() => openTests(id)}>${t.tests}</button>`; })()}
           ${sel.data.app && html`<a className="btn soft" href=${sel.data.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
           ${["failed", "held", "stopped"].includes(sel.data.status) && (selProc || selCity) && html`<button className="btn secondary" onClick=${retry} disabled=${building}>${t.retry}</button>`}
           ${selCity && summary && html`<button className="btn secondary" onClick=${() => { setEditing(editing === "identity" ? null : "identity"); setForm({ en: cityInfo?.name?.en ?? "", ja: cityInfo?.name?.ja ?? "", logoUrl: "" }); setEditMsg(""); }}>${t.editIdentity}</button>`}
@@ -907,7 +916,7 @@ function App() {
         ${editMsg && html`<p className="hint" role="status">${editMsg}</p>`}
       </div>` : html`<p className="hint" style=${{ marginTop: 0 }}>${t.select}</p>`}
     ${summary && state.logs?.[summary.city]?.length > 0 && html`<details className="more"><summary>${t.log}</summary><pre className="log">${state.logs[summary.city].join("\n")}</pre></details>`}
-  </aside>
+  </aside>`}
   </div>`;
 }
 

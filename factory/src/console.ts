@@ -256,6 +256,32 @@ export function startConsole(root: string, port = 3300) {
         const runtime = createRuntime(root);
         return send(res, 200, { bundle: runtime.getRequestType(id), report: runtime.latestReport(id) });
       }
+      if (req.method === "GET" && url.pathname === "/api/tests") {
+        // The VISIBLE test set only (tests/<city>/<proc>.jsonl, public by design, with its evidence quotes) plus the
+        // latest report's visible results. The hidden validation set (holdouts/) is never read here: only its
+        // aggregate score from the gate report is passed through.
+        const id = requestId.parse(url.searchParams.get("id"));
+        const runtime = createRuntime(root);
+        let bundle: ReturnType<typeof runtime.getRequestType> | undefined;
+        try { bundle = runtime.getRequestType(id); } catch { bundle = undefined; }
+        const path = repoPath(root, `tests/${id}.jsonl`);
+        const cases = existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean).flatMap((line) => {
+          try {
+            const c = JSON.parse(line);
+            return [{ id: String(c.id ?? ""), lang: c.lang === "ja" ? "ja" : "en", class: String(c.class ?? ""), input: String(c.input ?? ""),
+              expect: { outcome: String(c.expect?.outcome ?? ""), must_mention: Array.isArray(c.expect?.must_mention) ? c.expect.must_mention.map(String) : [],
+                must_cite: c.expect?.must_cite === true },
+              evidence: Array.isArray(c.evidence) ? c.evidence.slice(0, 3).map((e: { source?: unknown; quote?: unknown }) => ({ source: String(e.source ?? ""), quote: String(e.quote ?? "") })) : [] }];
+          } catch { return []; }
+        }) : [];
+        const report = runtime.latestReport(id);
+        const scored = report && (!bundle || report.version === bundle.version) ? report : null;
+        return send(res, 200, {
+          id, title: bundle?.title ?? null, cases,
+          visible: scored?.g2_visible ?? null,
+          hidden: scored?.g2_holdouts ? { passed: scored.g2_holdouts.passed, total: scored.g2_holdouts.total } : null,
+        });
+      }
       if (req.method === "GET" && url.pathname === "/api/app-status") {
         // Is THIS city's app answering? Its /api/health marker must name the city (never follow a redirect); only
         // loopback URLs the console already knows are probed. Works for runs that started before live preview.
@@ -400,7 +426,7 @@ export function startConsole(root: string, port = 3300) {
         // argv array, never a shell: URLs and slugs are passed verbatim and validated above.
         // --fast (the build CLI's fast path) is passed only when asked for, since older CLIs reject unknown flags.
         spawnFactory(city, ["build", city, ...picked,
-          ...(body.gates === true ? [] : ["--no-gate"]), ...(body.fast === true ? ["--fast"] : [])]);
+          ...(body.gates === false ? ["--no-gate"] : []), ...(body.fast === true ? ["--fast"] : [])]);
         return send(res, 202, { started: true, city });
       }
       // Optional edits: a person may improve any result at any time; nothing in the factory waits for these.
