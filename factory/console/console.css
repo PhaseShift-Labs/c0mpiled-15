@@ -85,7 +85,9 @@ header.top { position: fixed; inset: 0 0 auto 0; height: var(--hh); display: fle
 
 /* ---------- floating panels ---------- */
 .panel { position: fixed; top: calc(var(--hh) + 4px); bottom: 16px; width: var(--panel-w); border-radius: var(--r-panel); overflow: auto; z-index: 10; padding: 20px; }
-.panel.left { left: 16px; }
+/* The build pane is docked: full height under the header, flush to the edge, divided by a hairline (not floating). */
+.panel.left { left: 0; top: var(--hh); bottom: 0; border-radius: 0; box-shadow: none; backdrop-filter: none;
+  -webkit-backdrop-filter: none; background: var(--surface); border-right: 1px solid rgba(var(--ink), .08); padding: 24px 20px; }
 .panel.right { right: 16px; }
 .panel h2 { font-size: 12px; font-weight: 500; color: var(--text-3); margin: 22px 0 10px; letter-spacing: 0; }
 .panel h2:first-child { margin-top: 0; }
@@ -132,7 +134,7 @@ details.more[open] summary::before { transform: rotate(90deg); }
 .meta { font-size: 11.5px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; background: rgba(var(--ink), .05); border-radius: 999px; padding: 3px 9px; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
 
 /* ---------- stage (canvas area) ---------- */
-#stage { position: fixed; top: var(--hh); bottom: 0; left: calc(var(--panel-w) + 32px); right: calc(var(--panel-w) + 32px); }
+#stage { position: fixed; top: var(--hh); bottom: 0; left: var(--panel-w); right: calc(var(--panel-w) + 32px); }
 .context { position: absolute; left: 12px; right: 12px; top: 8px; z-index: 5; pointer-events: none; display: flex; align-items: flex-start; gap: 16px; }
 .context > * { pointer-events: auto; }
 .context .k { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-3); }
