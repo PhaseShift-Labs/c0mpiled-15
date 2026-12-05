@@ -10,8 +10,8 @@ export function toolSchema(schema: z.ZodType): Record<string, unknown> {
 export interface CompilerModel {
   generate(prompt: string): Promise<string>;
   /**
-   * Optional structured output: the model must answer by filling one tool whose input schema is `jsonSchema`,
-   * so the reply is always a JSON object of that shape (no prose, no Markdown fences). Returns it as a JSON string.
+   * Optional structured output: the model is offered one tool whose input schema is `jsonSchema` and told to call it,
+   * so the reply is a JSON object of that shape (falling back to JSON in text). Returns it as a JSON string.
    */
   generateJson?(prompt: string, schemaName: string, jsonSchema: Record<string, unknown>): Promise<string>;
 }
@@ -40,18 +40,25 @@ function anthropicWriter(model: string, instruction: string, maxTokens = 32000):
     },
     async generateJson(prompt, schemaName, jsonSchema) {
       const name = schemaName.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+      // Some models reject a forced tool_choice, so offer the one tool and require it in the instructions; the
+      // schema still constrains the tool input. If the model answers in text instead, fall back to that JSON.
       const response = await client.messages.stream({
-        model, max_tokens: maxTokens, system,
+        model, max_tokens: maxTokens,
+        system: `${system} Answer only by calling the ${name} tool exactly once with the complete result.`,
         tools: [{ name, description: `Return the ${schemaName} as structured data.`,
           input_schema: jsonSchema as Anthropic.Tool["input_schema"] }],
-        tool_choice: { type: "tool", name },
+        tool_choice: { type: "auto" },
         messages: [{ role: "user", content: prompt }],
       }).finalMessage();
-      const call = response.content.find((part) => part.type === "tool_use");
-      if (!call || response.stop_reason === "max_tokens") {
+      if (response.stop_reason === "max_tokens") {
         throw new Error(`Model did not finish / モデルの応答が未完了: ${response.stop_reason}`);
       }
-      return JSON.stringify(call.input);
+      const call = response.content.find((part) => part.type === "tool_use");
+      if (call) return JSON.stringify(call.input);
+      const text = response.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+      const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+      if (!json) throw new Error("Model returned no structured result / 構造化された応答がありません");
+      return json;
     },
   };
 }

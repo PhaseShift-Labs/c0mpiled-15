@@ -84,7 +84,7 @@ Previous version:
 ${JSON.stringify(repair.previous)}` : "";
   let feedback = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
-    // Forced structured output when available: the reply is always one object of the schema's shape.
+    // Structured output when available: the model fills one tool whose input schema is the procedure schema.
     const reply = model.generateJson
       ? await model.generateJson(prompt + repairNote + feedback, "procedure_schema", toolSchema(requestTypeSchema))
       : await model.generate(prompt + repairNote + feedback);
