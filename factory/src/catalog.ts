@@ -26,7 +26,10 @@ export async function catalog(input: string, fetcher: typeof fetch = fetch): Pro
     url.hash = "";
     url.search = "";
     // Procedure pages are leaf HTML pages on the same city site; section indexes end in "/".
-    if (url.hostname !== page.hostname || !/\.html?$/i.test(url.pathname) || url.href === page.href) return;
+    // Leaf pages: *.html, or extensionless paths at least two segments deep (e.g. boston.gov/permitting/permits/x).
+    const segments = url.pathname.split("/").filter(Boolean);
+    const leaf = /\.html?$/i.test(url.pathname) || (!url.pathname.endsWith("/") && segments.length >= 2 && !/\.[a-z0-9]{2,4}$/i.test(url.pathname));
+    if (url.hostname !== page.hostname || !leaf || url.href === page.href) return;
     if (title.length < 2 || title.length > 60) return;
     const base = url.pathname.split("/").pop()!.replace(/\.html?$/i, "").toLowerCase();
     const proc = base.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "procedure";

@@ -22,6 +22,9 @@ test("catalog lists official procedure pages from a city index, ignoring navigat
     ["t-tennyu", "転入届"], ["f-t-tennyu", "転入届（外国人住民）"], ["t-tennyu-2", "別の転入ページ"]]);
   assert.equal(list[1].url, "https://www.city.shibuya.tokyo.jp/kurashi/gaikokujin/jumin/f_t_tennyu.html");
   await assert.rejects(catalog("https://example.com/index.html", fetcher), /official/);
+  const boston = (async () => new Response(`<main><a href="/permitting/permits/short-form-permit">Short Form Permit</a>
+    <a href="/departments">Departments</a><a href="/permitting/">Permitting</a><a href="/files/form.pdf">Form PDF</a></main>`)) as typeof fetch;
+  assert.deepEqual((await catalog("https://www.boston.gov/pay-and-apply", boston)).map((e) => e.proc), ["short-form-permit"]);
 });
 
 test("build streams stage events the factory console can draw live", async (t) => {

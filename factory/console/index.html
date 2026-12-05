@@ -85,40 +85,42 @@ const T = {
   en: {
     title: "City Hall AI Factory", sub: "Official sources in, tested city apps out",
     build: "Build a city app", city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
-    index: "The city's official guide page", indexHint: "For example Shibuya's moving guide. The factory reads official government sites only.",
-    find: "Find procedures", pick: "Which procedures?", pickAll: "Select up to 12", more: "Details",
+    cityName: "City", country: "Country", japan: "Japan", us: "United States",
+    locateHint: "The factory finds the city's official site and its procedure guides, then builds the app from them. It reads official government sites only.",
+    find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select up to 12", more: "Details",
     gates: "Also run the private tests (needs the city app running)",
     start: "Build app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open app",
     empty: "Start a run on the left, or pick an earlier run. Each card is a step the factory takes; they light up as it works.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run" },
     stages: {
-      discover: ["Read the official page", "Saves the page and its forms, with fingerprints, so every quote can be checked later."],
-      author: ["Wrote private tests first", "A separate model writes resident questions and expected answers from the sources, before any app exists. The compiler never sees them."],
-      compile: ["Turned rules into a spec", "Fields, documents, rules, deadlines. Every fact must quote the source word for word."],
-      gate: ["Tested the app like a resident", "A browser asks the private questions and checks each decision and citation."],
-      repair: ["Fixed what the tests caught", "Recompiles from failure categories only, and keeps the fix only if the score doesn't drop."],
-      assemble: ["Built the city's app", "Generates the city's own app: its name, emblem, colours and procedures."],
+      discover: ["Found the official sources", "Saves the official page and its forms with fingerprints, so every quote can be checked later."],
+      author: ["Wrote the tests", "A separate model writes a visible test set and a hidden validation set of resident questions from the sources, before the schema exists. The compiler never sees the hidden set."],
+      compile: ["Built the schema", "Fields, documents, rules and deadlines, each quoting the official source word for word."],
+      gate: ["Tested the app", "A browser asks the test questions like a resident and checks each decision and citation."],
+      repair: ["Fixed what tests caught", "Rebuilds the schema from failure categories only, and keeps the fix only if the score doesn't drop."],
+      assemble: ["Built the app from the schema", "Generates the city's own app from the schema: its name, emblem, colours and procedures."],
       app: ["City app", "The finished app residents use."],
     },
   },
   ja: {
     title: "City Hall AI Factory", sub: "公式資料から、検証済みの自治体アプリへ",
     build: "自治体アプリをつくる", city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
-    index: "自治体の公式案内ページ", indexHint: "例: 渋谷区の引っ越しガイド。ファクトリーは公式の行政サイトだけを読み取ります。",
-    find: "手続きを探す", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "詳細",
+    cityName: "都市名（ローマ字）", country: "国", japan: "日本", us: "アメリカ合衆国",
+    locateHint: "ファクトリーが自治体の公式サイトと手続きの案内ページを探し、そこからアプリをつくります。公式の行政サイトだけを読み取ります。",
+    find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "詳細",
     gates: "非公開テストも実行する（自治体アプリの起動が必要）",
     start: "アプリをつくる", building: "作成中…", runs: "実行履歴", apps: "自治体アプリ", open: "アプリを開く",
     empty: "左から実行を始めるか、過去の実行を選んでください。カードはファクトリーの各工程で、進むにつれて色が変わります。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行" },
     stages: {
-      discover: ["公式ページを読み取り", "ページと様式を指紋（ハッシュ）付きで保存し、あとで全引用を照合できるようにします。"],
-      author: ["先に非公開テストを作成", "別のモデルが資料だけから住民の質問と期待される回答を作ります。アプリより先に作り、コンパイラには見せません。"],
-      compile: ["ルールを仕様に変換", "入力項目・書類・ルール・期限。すべての事実に原文どおりの引用が必要です。"],
-      gate: ["住民の立場でアプリを検査", "ブラウザが非公開の質問をし、判定と引用を確認します。"],
-      repair: ["検査で見つかった問題を修復", "失敗の分類だけから再コンパイルし、スコアが下がらない場合だけ採用します。"],
-      assemble: ["自治体アプリを生成", "その自治体の名前・ロゴ・配色・手続きで専用アプリを生成します。"],
+      discover: ["公式資料を収集", "公式ページと様式を指紋（ハッシュ）付きで保存し、あとで全引用を照合できるようにします。"],
+      author: ["テストを作成", "別のモデルが資料だけから、公開テストと非公開の検証用テストを作ります。スキーマより先に作り、非公開分はコンパイラに見せません。"],
+      compile: ["スキーマを構築", "入力項目・書類・ルール・期限。すべてに公式資料の原文どおりの引用が付きます。"],
+      gate: ["アプリを検証", "ブラウザが住民の立場でテストの質問をし、判定と引用を確認します。"],
+      repair: ["検証結果から修復", "失敗の分類だけからスキーマを作り直し、スコアが下がらない場合だけ採用します。"],
+      assemble: ["スキーマからアプリを生成", "スキーマから、その自治体の名前・ロゴ・配色・手続きを備えた専用アプリを生成します。"],
       app: ["自治体アプリ", "住民が使う完成したアプリです。"],
     },
   },
@@ -181,8 +183,11 @@ function App() {
   const [lang, setLang] = useState(() => { try { return localStorage.getItem("factory-lang") || "en"; } catch { return "en"; } });
   const t = T[lang];
   const [state, setState] = useState({ cities: [], runs: [], logs: {} });
-  const [city, setCity] = useState("shibuya");
-  const [index, setIndex] = useState("https://www.city.shibuya.tokyo.jp/contents/case/hikkoshi.html");
+  const [city, setCity] = useState("");
+  const [cityName, setCityName] = useState("Shibuya");
+  const [country, setCountry] = useState("Japan");
+  const [located, setLocated] = useState(null);
+  const [locating, setLocating] = useState(false);
   const [entries, setEntries] = useState([]);
   const [picked, setPicked] = useState(new Set());
   const [gates, setGates] = useState(false);
@@ -252,9 +257,18 @@ function App() {
     layout(nodes, edges).then((laid) => setGraph({ nodes: laid, edges }));
   }, [summary, focus, lang, selected, cityInfo, entries]);
 
-  async function findProcedures() {
+  async function locate() {
+    setError(""); setEntries([]); setPicked(new Set()); setLocated(null); setLocating(true);
+    try {
+      const r = await fetch("/api/locate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: cityName, country }) });
+      const body = await r.json();
+      if (!r.ok) return setError(body.error);
+      setLocated(body); setCity(body.city); setEntries(body.entries);
+    } finally { setLocating(false); }
+  }
+  async function chooseGuide(url) {
     setError(""); setEntries([]); setPicked(new Set());
-    const r = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: index }) });
+    const r = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, city }) });
     const body = await r.json();
     if (!r.ok) return setError(body.error);
     setEntries(body.entries);
@@ -282,10 +296,19 @@ function App() {
   </header>
   <aside>
     <h2>${t.build}</h2>
-    <label for="index">${t.index}</label>
-    <input id="index" type="url" value=${index} onInput=${(e) => { setIndex(e.target.value.trim()); const c = cityFromUrl(e.target.value.trim()); if (c) setCity(c); }} />
-    <p className="hint">${t.indexHint}</p>
-    <div className="row"><button onClick=${findProcedures}>${t.find}</button></div>
+    <label for="cityName">${t.cityName}</label>
+    <input id="cityName" type="text" value=${cityName} onInput=${(e) => setCityName(e.target.value)} />
+    <label for="country">${t.country}</label>
+    <select id="country" value=${country} onChange=${(e) => setCountry(e.target.value)} style=${{ width: "100%", font: "inherit", fontSize: 14, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8 }}>
+      <option value="Japan">${t.japan}</option><option value="United States">${t.us}</option>
+    </select>
+    <p className="hint">${t.locateHint}</p>
+    <div className="row"><button className=${located ? "" : "primary"} disabled=${locating || !cityName.trim()} onClick=${locate}>${locating ? t.finding : t.find}</button></div>
+    ${located && html`<p className="hint" style=${{ marginTop: 12 }}>${t.site}: <a href=${located.home} target="_blank" rel="noopener">${located.name?.[lang] ?? located.name?.en ?? located.name?.ja ?? located.home}</a></p>
+      ${located.guides.length > 1 && html`<label for="guide">${t.guide}</label>
+        <select id="guide" onChange=${(e) => chooseGuide(e.target.value)} style=${{ width: "100%", font: "inherit", fontSize: 14, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8 }}>
+          ${located.guides.map((g) => html`<option key=${g.url} value=${g.url}>${g.title}</option>`)}
+        </select>`}`}
     ${entries.length > 0 && html`<h2>${t.pick} (${picked.size})</h2>
       <div className="row" style=${{ marginTop: 0, marginBottom: 6 }}><button onClick=${() => setPicked(new Set(entries.slice(0, 12).map((e) => e.url)))}>${t.pickAll}</button></div>
       <div className="picklist">${entries.map((e) => html`<label className="pick" key=${e.url}>
