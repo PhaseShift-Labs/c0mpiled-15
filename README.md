@@ -1,3 +1,5 @@
+**English** | [日本語](README.ja.md)
+
 # c0mpiled-15 — SanFransokyo #3 (PhaseShift team)
 
 **Event:** Sat 2026-12-05, 12:00–21:30 JST, DG Dragon Gate, Shibuya

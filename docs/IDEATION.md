@@ -1,3 +1,5 @@
+**English** | [日本語](IDEATION.ja.md)
+
 # Ideation
 
 ## Yesterday's build: keep the learnings, not the code
@@ -50,6 +52,12 @@ product is a local-government tool.
 - Permit-application checker for a city (a zoning rule PDF becomes the spec)
 - Benefits-eligibility screener (also touches *Plaid for Government Benefits*)
 - Procurement/FOI request triage
+
+**Bilingual (EN/JA) by design:** the input is a real **Japanese municipal regulation** (e.g. a Shibuya/Tokyo
+ordinance or a 自治体 permit rule). The factory produces requirements, the product UI and the compliance
+dossier in **both Japanese and English**, with requirement IDs shared across languages so an
+auditor in either language checks the same proof. This plays to the Tokyo venue and to Japanese judges, and it's
+a real moat: most compliance tooling is English-only.
 
 **Demo moment:** (1) Feed the regulation into the factory, which builds the app with a green dossier. (2) Secretly edit
 one generated line. (3) `verify` turns red: "test.attest for REQ-7 no longer matches build". (4) Re-run the factory,

@@ -1,3 +1,5 @@
+**English** | [日本語](PLAYBOOK.ja.md)
+
 # Team playbook (today, Dec 5 2026, all times JST)
 
 **Hard deadline: 20:30 submission.** Our internal deadline is **20:00** so we have a buffer.
