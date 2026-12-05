@@ -190,7 +190,10 @@ export async function explore(homeInput: URL | string, opts: ExploreOptions = {}
         try {
           const page = await get(url);
           const $ = load(page.text);
-          const title = normalizeQuote($("h1").first().text() || $("title").text()).slice(0, 120);
+          // Drop the site's own suffix ("…｜渋谷区ポータル", "… | Newham Council"): the city is already known.
+          const title = normalizeQuote($("h1").first().text() || $("title").text())
+            .replace(/(?:\s*[|｜]\s*|\s+[-–—]\s+)[^|｜]{1,40}$/u, (suffix, offset, whole) => whole.slice(0, offset).trim().length >= 2 ? "" : suffix)
+            .slice(0, 120);
           $("a[href]").each((_, a) => { add(a.attribs.href, $(a).text(), page.url, page.url.href !== home.href); });
           pages.push({ url: page.url, title, text: pageText($) });
           progress({ kind: "visit", url: page.url.href, title });
