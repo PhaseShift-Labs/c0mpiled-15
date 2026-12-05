@@ -63,6 +63,10 @@ Cite everything in department, channels, intake, documents and rules. Do not cit
 requirement. Optionally set form.pdf to a path in the fillable PDF field map below, and map only those
 labels to cited intake keys. Use the enclosing label to distinguish the applicant from the subject or spouse.
 Leave signatures and unverified layouts blank.
+For residents' "at a glance" view, set eligibility to who can use this procedure (up to 6 short bilingual items,
+e.g. "The resident themself or a member of the same household") and steps to how to apply, in order (up to 10 short
+bilingual items, e.g. "Fill in the request form at the counter", "Show your ID"), each citing the clause that states it.
+Omit either if the sources don't state it.
 Set life_events to the resident situations this procedure belongs to (e.g. moving_in for a move-in notification,
 having_a_child for child allowance, building_or_renovating for a building permit, certificates for a certificate copy).
 Emit deadlines only for an explicit number of calendar days the sources state relative to an event (e.g. "within 14

@@ -47,6 +47,9 @@ export const requestTypeSchema = z.object({
   // Optional: older bundles predate these. Both are cited like every other fact.
   // Life events let a city app group procedures by what's happening in the resident's life.
   life_events: z.array(lifeEvent).optional(),
+  // "At a glance" for residents, each item cited: who can apply, and how to apply in order (counter, online, post…).
+  eligibility: z.array(z.object({ text: localized, cite: text })).max(6).optional(),
+  steps: z.array(z.object({ text: localized, cite: text })).max(10).optional(),
   // Deadlines stated by the source, relative to a resident's event (e.g. 14 days after moving in).
   deadlines: z.array(z.object({
     id: slug, label: localized, event: lifeEvent, within_days: z.number().int().positive().max(3660), cite: text,

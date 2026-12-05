@@ -54,3 +54,18 @@ test("a deadline counted from moving out cannot be dated from the move-in date",
   validateRules(deadline("moving_out", "c1"));
   validateRules(deadline("moving_in", "c2"));
 });
+
+test("eligibility and steps are cited facts like everything else", async () => {
+  const { verifyCitations } = await import("../src/g1.ts");
+  const { requestTypeSchema } = await import("../src/types.ts");
+  const bundle = requestTypeSchema.parse({
+    id: "testville/copy", version: 1, effective_from: "2026-12-05", kind: "certificate",
+    title: { en: "Copy", ja: "写し" }, department: { name: { en: "D", ja: "D" }, phone: "0", cite: "c1" },
+    channels: [{ id: "window", fee_jpy: 300, online: false, cite: "c1" }], intake: [], rules: [], documents: [],
+    eligibility: [{ text: { en: "The resident or their household", ja: "本人または同一世帯の方" }, cite: "c1" }],
+    steps: [{ text: { en: "Fill in the request form", ja: "請求書に記入" }, cite: "nowhere" }],
+    citations: { c1: { source: "s", quote: "本人または同一世帯の方が請求できます" } },
+  });
+  const sources = new Map([["s", "本人または同一世帯の方が請求できます"]]);
+  assert.match(verifyCitations(bundle, sources).errors.join(), /nowhere/, "an uncited step fails G1");
+});
