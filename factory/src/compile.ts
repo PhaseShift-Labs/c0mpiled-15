@@ -29,7 +29,9 @@ For each channel, fee_jpy is a fixed application fee in Japanese yen only when e
 variable, or denominated in another currency, and zero only when explicitly free. Do not exchange currencies.
 Put verified fee conditions and amounts in their original currency in cited rule explanations. Never put a benefit
 payment amount in fee_jpy. Do not request account numbers or national ID numbers as demo intake facts.
-Use bilingual labels and explanations. Use snake_case keys for facts and documents, and kebab-case channel ids.
+Use bilingual labels and explanations. Phrase each boolean intake label as a plain, positive yes/no question a
+resident can answer (e.g. "Does the work follow the property's current zoning?"), never a negation or two questions
+joined together; name the fact key in the same positive sense. Use snake_case keys for facts and documents, and kebab-case channel ids.
 For each enum intake field, emit option_labels: an object keyed by the exact canonical options, each
 with nonempty "en" and "ja" display labels grounded in the field's citation. Rules and facts use the
 canonical option values, never the display labels. Omit option_labels for other field types.
