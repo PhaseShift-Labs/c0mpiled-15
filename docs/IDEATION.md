@@ -72,4 +72,5 @@ c0mpiled winners showed **held-out numbers**, a **Japan-specific need**, a **com
 ## Decision log
 | Time (JST) | Decision | Who |
 |---|---|---|
-| | | |
+| 14:40 | **Idea A: City Hall AI Factory, engine-first.** Panel + Claude survey: https://claude.ai/artifact/UwdfsR36wHsdmaMagoZc2j | Valli + Yuki |
+| 14:40 | Contract = `RequestType` (docs/SPEC.md), replacing yesterday's `CityBundle` | Claude (to confirm) |

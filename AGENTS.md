@@ -13,6 +13,9 @@ Hackathon repo: c0mpiled-15, submission at 20:30 JST today. Speed matters, but i
   local and cloud models are interchangeable.
 - **Bilingual (EN/JA):** user-facing text (product UI, dossier, README, demo) ships in English and Japanese.
   Team docs have a `*.ja.md` twin; when you change one, update the other in the same commit.
+- **Holdouts are hidden:** never read, list, grep or summarise anything under `holdouts/` unless you are the gate runner
+  (`factory gate`). Repair only sees a failure's class, reason and cited rule. Breaking this invalidates our demo.
+- The contract is `docs/SPEC.md`. Change it only via the kickoff thread, and tell the other track (`delta thread send`).
 - Write down any decision you make in `docs/IDEATION.md` → Decision log.
 
 ## 日本語サマリー
