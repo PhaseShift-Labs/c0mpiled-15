@@ -1,0 +1,36 @@
+{
+  "procedure": "boston/short-form-building-permit",
+  "lang": "en",
+  "turns": [
+    {
+      "label": "Ask what documents are missing",
+      "input": "I'm doing minor drywall repairs myself in my owner-occupied two-family home in Boston. Nothing changes the structure or use. For a Short-Form Permit, I don't have the Homeowner Waiver or the Massachusetts workers’ compensation affidavit. What do I still need?",
+      "expect": {
+        "outcome": "needs_documents",
+        "official_url": "https://www.boston.gov/permitting/permits/short-form-permit",
+        "must_mention": ["waiver", "affidavit"],
+        "offer_checklist": true
+      }
+    },
+    {
+      "label": "Update the checklist after a follow-up",
+      "input": "I got the affidavit, but still don't have the waiver. What do I still need?",
+      "expect": {
+        "outcome": "needs_documents",
+        "official_url": "https://www.boston.gov/permitting/permits/short-form-permit",
+        "must_mention": ["waiver"],
+        "offer_checklist": true
+      }
+    },
+    {
+      "label": "A scope correction changes the decision",
+      "input": "Correction: the work will change the structure. Is the short form still the right permit?",
+      "expect": {
+        "outcome": "out_of_scope",
+        "official_url": "https://www.boston.gov/permitting/permits/short-form-permit",
+        "must_mention": [],
+        "offer_checklist": false
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { askResidentChat, localAppUrl, openResidentChat } from "./browser-chat.ts";
 import { saveGateReport } from "./compile.ts";
 import { verifyCitations } from "./g1.ts";
 import { createRuntime } from "./runtime.ts";
@@ -39,15 +40,6 @@ function readScenarios(root: string, id: string): Holdout[] {
   return cases;
 }
 
-function localAppUrl(): URL {
-  const url = new URL(process.env.FACTORY_APP_URL || "http://127.0.0.1:3000");
-  if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-      url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error("FACTORY_APP_URL must point to a local app / FACTORY_APP_URL はローカルアプリを指定してください");
-  }
-  return url;
-}
-
 type HoldoutResults = NonNullable<GateReport["g2_holdouts"]>;
 
 async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<HoldoutResults> {
@@ -74,8 +66,7 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
       const page = await browser.newPage();
       let reason: string | undefined;
       try {
-        const response = await page.goto(new URL(`/${city}?lang=${scenario.lang}`, site).href, { timeout: 20_000 });
-        if (!response?.ok() || new URL(page.url()).origin !== site.origin) throw new Error("navigation");
+        await openResidentChat(page, site, city, scenario.lang);
         if (scenario.class !== "out_of_scope" && Object.keys(scenario.facts).length) {
           const result = await page.request.post(new URL("/api/application", site).href, {
             data: { action: "check", id: bundle.id, facts: scenario.facts }, timeout: 10_000,
@@ -84,10 +75,7 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
             reason = "Unexpected application check result / 申請チェックが期待値と不一致";
           }
         }
-        await page.getByTestId("resident-chat-input").fill(scenario.input, { timeout: 10_000 });
-        await page.getByTestId("resident-chat-send").click({ timeout: 10_000 });
-        const answer = page.getByTestId("resident-chat-answer").last();
-        await answer.waitFor({ timeout: 90_000 });
+        const answer = await askResidentChat(page, scenario.input);
         const text = normalizeQuote(await answer.innerText()).toLowerCase();
         const outcome = await answer.getAttribute("data-outcome");
         if (!outcome) reason ??= "Resident outcome unavailable / 住民向け回答の判定なし";
