@@ -77,7 +77,10 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
         }
         const answer = await askResidentChat(page, scenario.input);
         const text = normalizeQuote(await answer.innerText()).toLowerCase();
-        const outcome = await answer.getAttribute("data-outcome");
+        const shown = await answer.getAttribute("data-outcome");
+        // An information question has no application to decide. The app labels a cited, in-scope answer
+        // "guidance"; for a chat-only case that is the "valid" outcome (required terms and citation still apply).
+        const outcome = shown === "guidance" && rulesCheck === "not_run" ? "valid" : shown;
         if (!outcome) reason ??= "Resident outcome unavailable / 住民向け回答の判定なし";
         else if (outcome !== scenario.expect.outcome) reason ??= "Unexpected resident outcome / 判定が期待値と不一致";
         else if (!scenario.expect.must_mention.every((word) => text.includes(normalizeQuote(word).toLowerCase()))) {
