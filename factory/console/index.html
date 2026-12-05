@@ -225,7 +225,7 @@ function skipped(detail) {
 // A slug is never shown as a title: "help-with-food-costs" → "Help with food costs", "advice" → "Advice".
 // Japanese (or any non-Latin) text is left as is.
 // City names are proper nouns: every word capitalised, small words kept lower ("city-of-london" → "City of London").
-function cityName(slugText) {
+function cityTitle(slugText) {
   return String(slugText ?? "").replace(/[-_]+/g, " ").trim().split(/\s+/)
     .map((w, i) => i > 0 && /^(of|the|and|upon|on|de|la|le)$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
@@ -520,7 +520,7 @@ function App() {
   // Title order everywhere: compiled title → catalog entry → title saved when the run started → humanised slug.
   const titleFor = (id) => {
     if (!id) return "";
-    if (!id.includes("/")) return state.cities.find((c) => c.city === id)?.name?.[lang] ?? cityName(id);
+    if (!id.includes("/")) return state.cities.find((c) => c.city === id)?.name?.[lang] ?? cityTitle(id);
     return cityInfo?.procedures.find((p) => p.id === id)?.title?.[lang]
       ?? entries.find((e) => e.proc === id.split("/")[1])?.title ?? state.titles?.[id] ?? humanise(id.split("/")[1]);
   };
@@ -819,7 +819,7 @@ function App() {
     </details>
     ${state.runs.length > 0 && html`<details className="earlier"><summary>${t.earlier(state.runs.length)}</summary>
     <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); }}>
-      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? cityName(r.city)}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
+      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? cityTitle(r.city)}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
   </aside>
   <main id="stage">
     ${schemaId ? html`<${SchemaView} id=${schemaId} lang=${lang} onBack=${() => setSchemaId(null)} />` : summary ? html`
