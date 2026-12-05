@@ -7,8 +7,10 @@ import { verifyCitations } from "./g1.ts";
 import { createRuntime } from "./runtime.ts";
 import { cachedSources, normalizeQuote } from "./sources.ts";
 import { repoPath } from "./storage.ts";
-import { holdoutSchema } from "./types.ts";
-import type { GateReport, Holdout, RequestType } from "./types.ts";
+import { judgeCases } from "./judge.ts";
+import { anthropicJudge } from "./model.ts";
+import { holdoutSchema, visibleCaseSchema } from "./types.ts";
+import type { FailureKind, GateReport, Holdout, RequestType, VisibleCase } from "./types.ts";
 
 function typecheckApp(root: string): boolean {
   // The app's pretypecheck rebuilds registry imports before tsc validates them.
@@ -42,10 +44,17 @@ function readScenarios(root: string, id: string, path = `holdouts/${id}.jsonl`):
 
 type HoldoutResults = NonNullable<GateReport["g2_holdouts"]>;
 
-async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<HoldoutResults> {
+type HoldoutResultsWithCases = HoldoutResults & { cases?: VisibleCase[] };
+
+/**
+ * Run each case in a browser. `record` is for the VISIBLE set only: it keeps the full transcript (question, answer,
+ * citations, checks) so people can inspect it. Hidden cases are never recorded beyond their aggregate fields.
+ */
+async function browserGate(bundle: RequestType, cases: Holdout[], record = false): Promise<HoldoutResultsWithCases> {
   const site = localAppUrl();
   const browser = await chromium.launch();
   const failed: HoldoutResults["failed"] = [];
+  const recorded: VisibleCase[] = [];
   try {
     const smoke = await browser.newPage();
     try {
@@ -67,8 +76,13 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
     const runCase = async (scenario: Holdout) => {
       const page = await browser.newPage();
       let reason: string | undefined;
+      let kind: FailureKind | undefined;
+      const fail = (k: FailureKind, r: string) => { if (!reason) { kind = k; reason = r; } };
       let rulesCheck: "matched" | "mismatched" | "not_run" = "not_run";
       let observed: string | undefined;
+      let answerText = "";
+      let citations: VisibleCase["citations"] = [];
+      const checks = { outcome: false, wording: false, citation: false };
       try {
         await openResidentChat(page, site, city, scenario.lang);
         if (scenario.class !== "out_of_scope" && Object.keys(scenario.facts).length) {
@@ -76,40 +90,61 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
             data: { action: "check", id: bundle.id, facts: scenario.facts }, timeout: 10_000,
           });
           rulesCheck = result.ok() && (await result.json()).outcome === scenario.expect.outcome ? "matched" : "mismatched";
-          if (rulesCheck === "mismatched") reason = "Unexpected application check result / 申請チェックが期待値と不一致";
+          if (rulesCheck === "mismatched") fail("rule_wrong_decision", "Unexpected application check result / 申請チェックが期待値と不一致");
         }
         const answer = await askResidentChat(page, scenario.input);
-        const text = normalizeQuote(await answer.innerText()).toLowerCase();
+        answerText = normalizeQuote(await answer.innerText());
+        const text = answerText.toLowerCase();
         const shown = await answer.getAttribute("data-outcome");
         observed = shown ?? "none";
+        const citationEls = answer.getByTestId("resident-chat-citation");
+        if (record) {
+          citations = (await citationEls.evaluateAll((els) => els.slice(0, 10).map((el) => {
+            const link = el.querySelector("a");
+            const quote = el.querySelector("q, blockquote")?.textContent ?? undefined;
+            return { href: link?.getAttribute("href") ?? undefined, quote: quote?.trim() || undefined,
+              label: (link?.textContent ?? el.textContent ?? "").trim() };
+          }))).map((c) => ({ href: c.href?.slice(0, 500), quote: c.quote?.slice(0, 500), label: c.label.slice(0, 200) }));
+        }
         // An information question has no application to decide. The app labels a cited, in-scope answer
         // "guidance"; for a chat-only case that is the "valid" outcome (required terms and citation still apply).
         const outcome = shown === "guidance" && rulesCheck === "not_run" ? "valid" : shown;
-        if (!outcome) reason ??= "Resident outcome unavailable / 住民向け回答の判定なし";
-        else if (outcome !== scenario.expect.outcome) reason ??= "Unexpected resident outcome / 判定が期待値と不一致";
-        else if (!scenario.expect.must_mention.every((word) => text.includes(normalizeQuote(word).toLowerCase()))) {
-          reason ??= "Required wording missing / 必須の記述なし";
-        } else if (scenario.expect.must_cite && !(await answer.getByTestId("resident-chat-citation").count())) {
-          reason ??= "Citation missing from answer / 回答に引用なし";
-        }
+        checks.outcome = !!outcome && outcome === scenario.expect.outcome;
+        checks.wording = scenario.expect.must_mention.every((word) => text.includes(normalizeQuote(word).toLowerCase()));
+        checks.citation = !scenario.expect.must_cite || (await citationEls.count()) > 0;
+        if (!outcome) fail("app_unreachable", "Resident outcome unavailable / 住民向け回答の判定なし");
+        else if (!checks.outcome) fail("app_wrong_decision", "Unexpected resident outcome / 判定が期待値と不一致");
+        else if (!checks.wording) fail("app_missing_wording", "Required wording missing / 必須の記述なし");
+        else if (!checks.citation) fail("app_missing_citation", "Citation missing from answer / 回答に引用なし");
       } catch {
         // Playwright errors can include hidden input. Store only a safe reason.
-        reason ??= "Resident interaction did not complete / 住民向け操作が未完了";
+        fail("app_unreachable", "Resident interaction did not complete / 住民向け操作が未完了");
       } finally {
         await page.close();
       }
-      if (reason) failed.push({ id: scenario.id, class: scenario.class, reason, rules_check: rulesCheck,
+      if (reason) failed.push({ id: scenario.id, class: scenario.class, reason, rules_check: rulesCheck, kind,
         ...(observed && /^[a-z_]{1,40}$/.test(observed) ? { observed } : {}) });
+      if (record) {
+        recorded.push(visibleCaseSchema.parse({
+          id: scenario.id.slice(0, 80), lang: scenario.lang, input: scenario.input.slice(0, 2000),
+          expected: { outcome: scenario.expect.outcome, must_mention: scenario.expect.must_mention.slice(0, 10).map((w) => w.slice(0, 200)),
+            must_cite: scenario.expect.must_cite },
+          ...(observed && /^[a-z_]{1,40}$/.test(observed) ? { observed } : {}),
+          answer: answerText.slice(0, 1500), citations, checks, pass: !reason, ...(kind ? { kind } : {}),
+        }));
+      }
     };
     await Promise.all(Array.from({ length: Math.min(Number(process.env.FACTORY_GATE_CONCURRENCY || 3), queue.length) }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) await runCase(next);
     }));
     // Report failures in suite order, whatever order they finished in.
-    failed.sort((a, b) => cases.findIndex((c) => c.id === a.id) - cases.findIndex((c) => c.id === b.id));
+    const order = (id: string) => cases.findIndex((c) => c.id === id);
+    failed.sort((a, b) => order(a.id) - order(b.id));
+    recorded.sort((a, b) => order(a.id) - order(b.id));
   } finally {
     await browser.close();
   }
-  return { total: cases.length, passed: cases.length - failed.length, failed };
+  return { total: cases.length, passed: cases.length - failed.length, failed, ...(record ? { cases: recorded } : {}) };
 }
 
 export async function gate(root: string, id: string, citationsOnly: boolean): Promise<boolean> {
@@ -131,9 +166,12 @@ export async function gate(root: string, id: string, citationsOnly: boolean): Pr
     }
     // The visible test set, if the factory wrote one, is scored the same way and reported in full.
     if (existsSync(repoPath(root, `tests/${id}.jsonl`))) {
-      const result = await browserGate(bundle, readScenarios(root, id, `tests/${id}.jsonl`));
+      const result = await browserGate(bundle, readScenarios(root, id, `tests/${id}.jsonl`), true);
+      // The judge only gives an opinion on visible answers; it never changes the score.
+      const cases = result.cases && process.env.ANTHROPIC_API_KEY ? await judgeCases(result.cases, anthropicJudge()) : result.cases;
       visible = { total: result.total, passed: result.passed,
-        failed: result.failed.map(({ id, class: kind, reason, observed }) => ({ id, class: kind, reason, ...(observed ? { observed } : {}) })) };
+        failed: result.failed.map(({ id, class: c, reason, observed, kind }) => ({ id, class: c, reason, ...(observed ? { observed } : {}), ...(kind ? { kind } : {}) })),
+        ...(cases ? { cases } : {}) };
       console.log(`Visible tests / 公開テスト: ${visible.passed}/${visible.total} passed`);
     }
     g2 = await browserGate(bundle, readScenarios(root, id));

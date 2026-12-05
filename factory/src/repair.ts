@@ -26,7 +26,7 @@ export function failureSummary(failed: Failure[]): string {
 
 /** Only a failure where the compiled rules alone gave the wrong decision is evidence against the bundle. */
 export function attributableToRules(failed: Failure[]): boolean {
-  return failed.some((f) => f.rules_check === "mismatched");
+  return failed.some((f) => f.kind === "rule_wrong_decision" || f.rules_check === "mismatched");
 }
 
 /**

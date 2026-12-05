@@ -37,3 +37,11 @@ export function anthropicHoldoutAuthor(): CompilerModel {
     "Independently author tests and their expected outcomes from official municipal evidence. You cannot see the compiled implementation.",
   );
 }
+
+/** Advisory reviewer of visible test transcripts. Its opinion is shown next to the score and never changes it. */
+export function anthropicJudge(): CompilerModel {
+  return anthropicWriter(
+    process.env.FACTORY_JUDGE_MODEL || "claude-sonnet-5-5",
+    "Review a city assistant's answer against the official text it quoted. Judge faithfulness and helpfulness only; never invent facts.",
+  );
+}

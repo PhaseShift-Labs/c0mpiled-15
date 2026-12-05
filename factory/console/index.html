@@ -27,6 +27,7 @@ import React, { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import { createRoot } from "react-dom/client";
 import { ReactFlow, Controls, Handle, Position } from "@xyflow/react";
 import { SchemaView } from "/console/schema.js";
+import { TestsView } from "/console/tests.js";
 import ELK from "elkjs";
 import htm from "htm";
 const html = htm.bind(React.createElement);
@@ -41,13 +42,13 @@ const T = {
     locateHint: "Reads official government sites only.",
     find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select up to 12", more: "Options",
     gates: "Also test the app (needs the city app running)",
-    start: "Build the app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open the app",
+    start: "Build the app", building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
     emptyTitle: "Start with a city", empty: "Enter a city and country, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run", stopped: "Stopped" },
     run: "Factory run", cards: (n) => `${n} cards`, stepsDone: (d, n) => `${d} of ${n} steps done`, running: "The factory is working…",
     quotes: "Quotes checked", visible: "Visible tests", hidden: "Hidden tests", notScored: "Not scored yet",
-    whatStep: "What this step does", result: "Result", technical: "Technical detail", schema: "View schema", procedure: "Procedure", theme: "Theme",
+    whatStep: "What this step does", result: "Result", technical: "Technical detail", schema: "View schema", tests: "View tests", procedure: "Procedure", theme: "Theme",
     stages: {
       discover: ["Found the official sources", "Saves the official page and its forms with fingerprints, so every quote can be checked later."],
       author: ["Wrote the tests", "A separate model writes a visible test set and a hidden validation set of resident questions from the official sources alone, at the same time as the schema, without ever seeing it. The compiler never sees the hidden set."],
@@ -66,13 +67,13 @@ const T = {
     locateHint: "公式の行政サイトだけを読み取ります。",
     find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "オプション",
     gates: "アプリの検証も行う（自治体アプリの起動が必要）",
-    start: "アプリをつくる", building: "作成中…", runs: "実行履歴", apps: "自治体アプリ", open: "アプリを開く",
+    start: "アプリをつくる", building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
     emptyTitle: "自治体から始める", empty: "都市名と国を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行", stopped: "中断" },
     run: "ファクトリーの実行", cards: (n) => `カード${n}枚`, stepsDone: (d, n) => `${n}工程中${d}工程が完了`, running: "ファクトリーが作業中…",
     quotes: "引用の照合", visible: "公開テスト", hidden: "非公開テスト", notScored: "未採点",
-    whatStep: "この工程", result: "結果", technical: "技術的な詳細", schema: "スキーマを見る", procedure: "手続き", theme: "表示",
+    whatStep: "この工程", result: "結果", technical: "技術的な詳細", schema: "スキーマを見る", tests: "テストを見る", procedure: "手続き", theme: "表示",
     stages: {
       discover: ["公式資料を収集", "公式ページと様式を指紋（ハッシュ）付きで保存し、あとで全引用を照合できるようにします。"],
       author: ["テストを作成", "別のモデルが資料だけから、公開テストと非公開の検証用テストを作ります。スキーマと同時に、スキーマを見ずに作ります。非公開分はコンパイラに見せません。"],
@@ -136,6 +137,14 @@ function summarize(events, live = false) {
     for (const [key, e] of state) if (e.status === "started") state.set(key, { ...e, status: "stopped" });
   }
   return { procedures, gates, state, end, city: start?.id, began, startedAt: start ? Date.parse(start.at) : undefined };
+}
+
+// "new york city" → "New York City"; non-Latin input (仙台) is left exactly as typed.
+function titleCase(text) {
+  if (!/^[\x20-\x7E]+$/.test(text)) return text;
+  const small = new Set(["of", "the", "and", "on", "upon", "in"]);
+  return text.trim().replace(/\s+/g, " ").split(" ")
+    .map((w, i) => i > 0 && small.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
 }
 
 function duration(ms) {
@@ -294,6 +303,7 @@ function App() {
   const [focus, setFocus] = useState(null);
   const [selected, setSelected] = useState(null);
   const [schemaId, setSchemaId] = useState(null);
+  const [testsId, setTestsId] = useState(null);
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
   const flow = useRef(null);
   const flowBox = useRef(null);
@@ -328,10 +338,12 @@ function App() {
       done: statuses.filter((s) => s === "passed").length, total: statuses.length,
       quotes: sum((p) => p.g1 && [p.g1.verbatim, p.g1.checked]),
       visible: sum((p) => p.g2_visible && [p.g2_visible.passed, p.g2_visible.total]),
+      // The procedure whose visible tests the score tile opens: the focused one, else the first with results.
+      visibleTarget: (focus && runProcs.find((p) => p.id === focus && p.g2_visible) ? focus : runProcs.find((p) => p.g2_visible)?.id),
       hidden: sum((p) => p.g2 && [p.g2.passed, p.g2.total]),
       assembled: summary.state.get(`${summary.city}|assemble`)?.status === "passed",
     };
-  }, [summary, runProcs]);
+  }, [summary, runProcs, focus]);
 
   useEffect(() => {
     if (!summary) { setGraph({ nodes: [], edges: [] }); return; }
@@ -413,8 +425,9 @@ function App() {
       const r = await fetch("/api/locate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: cityName, country }) });
       const body = await r.json();
       if (!r.ok) return setError(body.error);
-      setLocated(body); setCity(body.city); setEntries(body.entries);
-      setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null);
+      // The slug is for the API and builds; the field keeps what the person typed, tidied up.
+      setLocated(body); setCity(body.city); setEntries(body.entries); setCityName(titleCase(cityName));
+      setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
     } finally { setLocating(false); }
   }
   async function chooseGuide(url) {
@@ -431,7 +444,7 @@ function App() {
     const body = await r.json();
     setBusy(false);
     if (!r.ok) return setError(body.error);
-    setRunDir(null); setFocus(null); setSelected(null); setSchemaId(null);
+    setRunDir(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
     setFollow({ city: body.city ?? city, since: Date.now() });
     setTimeout(refresh, 600);
   }
@@ -451,7 +464,7 @@ function App() {
     <div className="brand"><span className="mark"><${Icon} name="factory" /></span>${t.title}</div>
     ${summary && html`<nav className="crumbs" aria-label="breadcrumb">
       <span className="sep">/</span>
-      <button className=${!focus && !schemaId ? "cur" : ""} onClick=${() => { setFocus(null); setSelected(null); setSchemaId(null); }}>${cityLabel} · ${t.all}</button>
+      <button className=${!focus && !schemaId ? "cur" : ""} onClick=${() => { setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null); }}>${cityLabel} · ${t.all}</button>
       ${focus && html`<span className="sep">/</span><button className=${schemaId ? "" : "cur"} onClick=${() => setSchemaId(null)}>${focusTitle}</button>`}
       ${schemaId && html`<span className="sep">/</span><button className="cur">${t.stages.compile[0]}</button>`}
     </nav>`}
@@ -463,14 +476,16 @@ function App() {
   <aside className="panel left glass">
     <h2>${t.build}</h2>
     ${t.lead && html`<p className="lead">${t.lead}</p>`}
-    <label className="field"><span>${t.cityName}</span><input id="cityName" type="text" value=${cityName} onInput=${(e) => setCityName(e.target.value)} /></label>
+    <label className="field"><span>${t.cityName}</span><input id="cityName" type="text" value=${cityName}
+      onInput=${(e) => setCityName(e.target.value)} onBlur=${() => setCityName(titleCase(cityName))}
+      onKeyDown=${(e) => { if (e.key === "Enter") { setCityName(titleCase(cityName)); locate(); } }} /></label>
     <label className="field"><span>${t.country}</span>
       <select id="country" value=${country} onChange=${(e) => setCountry(e.target.value)}>
         <option value="Japan">${t.japan}</option><option value="United States">${t.us}</option>
       </select></label>
     <div className="row"><button className=${`btn big block ${located ? "soft" : "primary"}`} disabled=${locating || !cityName.trim()} onClick=${locate}>${locating ? t.finding : t.find}</button></div>
     <p className="hint">${t.locateHint}</p>
-    ${located && html`<div className="found">${t.site}: <a href=${located.home} target="_blank" rel="noopener"><b>${located.name?.[lang] ?? located.name?.en ?? located.name?.ja ?? located.home}</b></a></div>
+    ${located && html`<div className="found">${t.site}: <a href=${located.home} target="_blank" rel="noopener"><b>${(lang === "ja" ? located.name?.ja ?? located.name?.en : located.name?.en ?? located.name?.ja) ?? located.home}</b></a></div>
       ${located.guides.length > 1 && html`<label className="field"><span>${t.guide}</span>
         <select id="guide" onChange=${(e) => chooseGuide(e.target.value)}>
           ${located.guides.map((g) => html`<option key=${g.url} value=${g.url}>${g.title}</option>`)}
@@ -488,19 +503,22 @@ function App() {
       <p className="hint">${t.cityHint}</p>
       <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
     </details>
-    ${state.runs.length > 0 && html`<h2>${t.runs}</h2>
-    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); }}>
-      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? r.city}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div>`}
+    ${state.runs.length > 0 && html`<details className="earlier"><summary>${t.earlier(state.runs.length)}</summary>
+    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null); }}>
+      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? r.city}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
   </aside>
   <main id="stage">
-    ${schemaId ? html`<${SchemaView} id=${schemaId} lang=${lang} onBack=${() => setSchemaId(null)} />` : summary ? html`
+    ${testsId ? html`<${TestsView} id=${testsId} lang=${lang} onBack=${() => setTestsId(null)} />`
+      : schemaId ? html`<${SchemaView} id=${schemaId} lang=${lang} onBack=${() => setSchemaId(null)} />` : summary ? html`
       <div className="context">
         <div className="grow">
           <span className="k"><${Icon} name="factory" /> ${t.run} · ${fmt(run.events[0]?.at)} · ${t.cards(graph.nodes.length)}</span>
           <h1>${cityInfo?.logo && html`<img src=${cityInfo.logo} alt="" />`}${focus ? focusTitle : cityLabel}</h1>
           <p>${summary.end ? t.stepsDone(headline.done, headline.total) : `${t.running} ${t.stepsDone(headline.done, headline.total)}`}${summary.startedAt ? ` · ${summary.end?.at ? duration(Date.parse(summary.end.at) - summary.startedAt) : summary.end ? "" : duration(Date.now() - summary.startedAt)}` : ""}</p>
           <div className="progress" aria-hidden="true"><i style=${{ width: `${headline.total ? (headline.done / headline.total) * 100 : 0}%` }}></i></div>
-          <div className="scores">${score(t.quotes, headline.quotes)}${score(t.visible, headline.visible)}${score(t.hidden, headline.hidden)}</div>
+          <div className="scores">${score(t.quotes, headline.quotes)}${headline.visibleTarget
+            ? html`<button className="score-link" title=${t.tests} onClick=${() => { setSchemaId(null); setTestsId(headline.visibleTarget); }}>${score(t.visible, headline.visible)}</button>`
+            : score(t.visible, headline.visible)}${score(t.hidden, headline.hidden)}</div>
         </div>
         ${headline.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
       </div>
@@ -525,6 +543,8 @@ function App() {
         ${sel.data.raw && sel.data.raw !== sel.data.detail && html`<details className="more"><summary>${t.technical}</summary><div className="tech">${sel.data.raw}</div></details>`}
         <div className="actions">
           ${(() => { const id = specFor(sel); return id && cityInfo?.procedures.some((p) => p.id === id) && html`<button className="btn primary" onClick=${() => setSchemaId(id)}>${t.schema}</button>`; })()}
+          ${(() => { const id = sel.data.stage === "gate" ? sel.data.owner : sel.data.focusable;
+            return id && cityInfo?.procedures.some((p) => p.id === id && p.g2_visible) && html`<button className="btn" onClick=${() => { setSchemaId(null); setTestsId(id); }}>${t.tests}</button>`; })()}
           ${sel.data.app && html`<a className="btn soft" href=${sel.data.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
         </div>
       </div>` : html`<p className="hint" style=${{ marginTop: 0 }}>${t.select}</p>`}
