@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { load } from "cheerio";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -103,33 +103,90 @@ function metadata(bytes: string | Uint8Array, url: URL): SourceFile {
   return { url: url.href, fetched_at: new Date().toISOString(), sha256: sha256(bytes) };
 }
 
-async function shibuyaTheme(root: string, fetcher: typeof fetch): Promise<CityTheme> {
-  const home = await download(new URL("https://www.city.shibuya.tokyo.jp/"), fetcher);
+const cjkName = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{1,8}[都道府県市区町村]/u;
+const latinName = /\b(?:City of [A-Z][a-z]+(?: [A-Z][a-z]+)?|[A-Z][a-z]+ (?:City|Ward))\b/g;
+
+function titleCase(text: string): string {
+  return text.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
+function hexColor(value: string): string {
+  return value.replace(/^#([a-f\d])([a-f\d])([a-f\d])$/i, "#$1$1$2$2$3$3").toLowerCase();
+}
+
+// Most frequent saturated colours in the site's own CSS: brand colours repeat, greys don't count.
+function brandColors(css: string): string[] {
+  const counts = new Map<string, number>();
+  for (const [raw] of css.matchAll(/#(?:[\da-f]{6}|[\da-f]{3})\b/gi)) {
+    const hex = hexColor(raw);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const lum = [r, g, b].map((c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    const contrast = 1.05 / (0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2] + 0.05);
+    // Saturated, and readable as text or a button on a white page (WCAG 3:1 for UI components).
+    if (max - min < 48 || contrast < 3) continue;
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([hex]) => hex);
+}
+
+/** City identity from the city's own home page: names, emblem, colours and primary language. */
+export async function discoverTheme(root: string, city: string, page: URL, fetcher: typeof fetch,
+  translate?: (name: string, to: "en" | "ja") => Promise<string>): Promise<CityTheme> {
+  const home = await download(new URL("/", page), fetcher);
   const $ = load(home.bytes.toString("utf8"));
-  const emblem = $('footer img[src$="logo_symbol.svg"]').first();
-  const logoSrc = emblem.attr("src");
-  const ja = emblem.attr("alt")?.replace(/ロゴ$/, "");
-  const en = $("footer .copyright").text().match(/([A-Za-z ]+ City) Office/)?.[1].trim();
-  const stylesheet = $('link[rel="stylesheet"][href^="/_nuxt/entry."]').first().attr("href");
-  if (!logoSrc || !ja || !en || !stylesheet) throw new Error("Shibuya branding not found / 渋谷区のサイト情報が見つかりません");
-  const [logo, css] = await Promise.all([
-    download(new URL(logoSrc, home.url), fetcher),
-    download(new URL(stylesheet, home.url), fetcher),
-  ]);
-  const styles = css.bytes.toString("utf8");
-  const color = (value?: string) => value?.replace(/^#([a-f\d])([a-f\d])([a-f\d])$/i, "#$1$1$2$2$3$3");
-  const primary = color(styles.match(/--vc-clr-primary:\s*(#[a-f\d]+)(?=[;}])/i)?.[1]);
-  const accent = color(styles.match(/\.u-rich-editor-contents a\s*\{\s*color:\s*(#[a-f\d]+)/i)?.[1]);
+  const primary_lang = /^ja/i.test($("html").attr("lang") ?? "") ? "ja" : "en";
+  const logos = $("header img, footer img, img").filter((_, el) =>
+    /logo|emblem|seal|symbol|ロゴ|区章|市章/i.test(`${el.attribs.class ?? ""} ${el.attribs.src ?? ""} ${el.attribs.alt ?? ""}`));
+  const named = [$('meta[property="og:site_name"]').attr("content") ?? "", $("title").text(),
+    ...logos.map((_, el) => el.attribs.alt ?? "").get()].join(" ");
+  $("script, style, noscript").remove();
+  const text = `${named} ${$("body").text()}`;
+  const latin = new Map<string, number>();
+  for (const [match] of text.matchAll(latinName)) latin.set(match, (latin.get(match) ?? 0) + 1);
+  // Upper-case variants such as "SHINJUKU CITY" also count as the official name.
+  for (const [match] of text.matchAll(/\b[A-Z]{3,} CITY\b/g)) {
+    const name = titleCase(match);
+    latin.set(name, (latin.get(name) ?? 0) + 1);
+  }
+  const official = {
+    ja: named.match(cjkName)?.[0] ?? (primary_lang === "ja" ? text.match(cjkName)?.[0] : undefined),
+    en: [...latin].sort((a, b) => b[1] - a[1])[0]?.[0],
+  };
+  const name_source = { en: official.en ? "official" : "translated", ja: official.ja ? "official" : "translated" } as const;
+  if (!official.en && !official.ja) throw new Error(`City name not found on ${home.url.href} / 自治体名が見つかりません`);
+  if ((!official.en || !official.ja) && !translate) {
+    throw new Error("City name exists in one language only; a translator model is required / 片方の言語の自治体名しかないため翻訳モデルが必要です");
+  }
+  const names = {
+    en: official.en ?? await translate!(official.ja!, "en"),
+    ja: official.ja ?? await translate!(official.en!, "ja"),
+  };
+  // A white logo is meant for a dark banner; prefer one that shows on a light header.
+  const logoSrc = (logos.filter((_, el) => !/white|negative|reverse/i.test(el.attribs.src ?? "")).first().attr("src"))
+    ?? logos.first().attr("src");
+  if (!logoSrc) throw new Error(`City emblem not found on ${home.url.href} / 自治体のロゴが見つかりません`);
+  const logoUrl = new URL(logoSrc, home.url);
+  const logo = await download(logoUrl, fetcher);
+  const ext = (posix.extname(logo.url.pathname).toLowerCase().match(/^\.(svg|png|jpe?g|gif|webp)$/) ?? [".png"])[0];
+  const sheets = $('link[rel="stylesheet"][href]').map((_, el) => el.attribs.href).get()
+    .map((href) => new URL(href, home.url)).filter((url) => url.origin === home.url.origin).slice(0, 4);
+  const css = (await Promise.all(sheets.map((url) => download(url, fetcher).then((r) => r.bytes.toString("utf8"), () => ""))))
+    .join("\n") + $("style").text() + ($('meta[name="theme-color"]').attr("content") ?? "").repeat(20);
+  const [primary = "#1a1a1a", accent = primary] = brandColors(css);
   const theme = cityThemeSchema.parse({
-    city: { ja, en }, logo: "sources/shibuya/logo.svg", colors: { primary, accent },
-    site: home.url.href, cite: { logo: home.url.href },
+    city: names, name_source, primary_lang, logo: `sources/${city}/logo${ext}`,
+    colors: { primary, accent }, site: home.url.href, cite: { logo: home.url.href },
   });
-  writeFile(root, theme.logo, logo.bytes);
-  writeJson(root, "bundles/shibuya/theme.json", theme);
+  // An emblem is displayed as an image, never executed; drop scripts from SVGs anyway.
+  const bytes = ext === ".svg" ? Buffer.from(logo.bytes.toString("utf8").replace(/<script[\s\S]*?<\/script>/gi, "")) : logo.bytes;
+  writeFile(root, theme.logo, bytes);
+  writeJson(root, `bundles/${city}/theme.json`, theme);
   return theme;
 }
 
-export async function discover(root: string, id: string, input: string, fetcher = fetch, referenceInputs: string[] = []) {
+export async function discover(root: string, id: string, input: string, fetcher = fetch, referenceInputs: string[] = [],
+  translate?: (name: string, to: "en" | "ja") => Promise<string>) {
   requestId.parse(id);
   const references = [...new Set(referenceInputs)].map(officialUrl);
   if (references.length > 5 || references.some((url) => !url.pathname.toLowerCase().endsWith(".pdf"))) {
@@ -158,8 +215,20 @@ export async function discover(root: string, id: string, input: string, fetcher 
     files[asset.name] = metadata(asset.bytes, asset.url);
   }
   writeJson(root, `${sourceDir}/source.json`, { ...pageMeta, files });
-  const theme = id.startsWith("shibuya/") ? await shibuyaTheme(root, fetcher) : undefined;
-  return { files, theme };
+  // City identity is discovered once per city. A branding failure must not discard the cached
+  // procedure sources; assemble refuses to build the city app until identity exists.
+  const city = id.split("/")[0];
+  let theme: CityTheme | undefined;
+  let themeError: string | undefined;
+  try {
+    const existing = cityThemeSchema.safeParse(existsSync(repoPath(root, `bundles/${city}/theme.json`))
+      ? readJson(root, `bundles/${city}/theme.json`) : undefined);
+    theme = existing.success && existing.data.name_source ? existing.data
+      : await discoverTheme(root, city, page.url, fetcher, translate);
+  } catch (error) {
+    themeError = error instanceof Error ? error.message : String(error);
+  }
+  return { files, theme, themeError };
 }
 
 export async function cachedSources(root: string, id: string): Promise<Map<string, string>> {

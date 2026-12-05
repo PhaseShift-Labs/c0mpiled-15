@@ -65,7 +65,7 @@ async function mockDiscovery(root: string) {
     switch (input.href) {
       case url: return new Response(html);
       case `${home}/forms/window.pdf`: return new Response(new Uint8Array(pdf));
-      case `${home}/`: return new Response(`<link rel="stylesheet" href="/_nuxt/entry.demo.css">
+      case `${home}/`: return new Response(`<html lang="ja"><link rel="stylesheet" href="/_nuxt/entry.demo.css">
         <footer><img src="/logo_symbol.svg" alt="渋谷区ロゴ"><p class="copyright">Shibuya City Office</p></footer>`);
       case `${home}/logo_symbol.svg`: return new Response("<svg />");
       case `${home}/_nuxt/entry.demo.css`: return new Response(":root{--vc-clr-primary:#000}.u-rich-editor-contents a{color:#4d65cb}");
@@ -79,7 +79,11 @@ test("G1 normalizes width and whitespace, but fails dangling or weak citations",
   const root = scratch(t);
   const { files, theme } = await mockDiscovery(root);
   assert.deepEqual(Object.keys(files), ["page.html", "form.pdf"]);
-  assert.deepEqual(theme?.colors, { primary: "#000000", accent: "#4d65cb" });
+  // Black isn't a brand colour; the saturated link colour is.
+  assert.ok(theme);
+  assert.deepEqual(theme.colors, { primary: "#4d65cb", accent: "#4d65cb" });
+  assert.deepEqual([theme.city, theme.name_source, theme.primary_lang],
+    [{ ja: "渋谷区", en: "Shibuya City" }, { en: "official", ja: "official" }, "ja"]);
   assert.doesNotMatch(readFileSync(join(root, pagePath), "utf8"), /window.config/);
   const sources = await cachedSources(root, id);
   assert.deepEqual(verifyCitations(pattern, sources), { checked: 4, verbatim: 4, errors: [] });
@@ -151,7 +155,11 @@ test("compile retries a failed G1 and supplies the bundle to runtime, PDF and as
   assert.equal((await PDFDocument.load(filled)).getForm().getTextField("氏名").getText(), "Example Resident");
   assert.throws(() => assemble(root, "shibuya"), /contract missing/);
   writeFile(root, "app/COMPONENTS.md", "Fixture app contract");
-  assert.deepEqual(assemble(root, "shibuya"), { pages: 1, registry: "app/generated/shibuya/registry.ts" });
+  assert.deepEqual(assemble(root, "shibuya"),
+    { pages: 1, registry: "app/generated/shibuya/registry.ts", city: "app/generated/shibuya/city.json" });
+  const cityApp = JSON.parse(readFileSync(join(root, "app/generated/shibuya/city.json"), "utf8"));
+  assert.deepEqual([cityApp.name.en, cityApp.primary_lang, cityApp.logo], ["Shibuya City", "ja", "/generated/shibuya/logo.svg"]);
+  assert.ok(existsSync(join(root, "app/public/generated/shibuya/logo.svg")));
   assert.match(readFileSync(join(root, "app/generated/shibuya/registry.ts"), "utf8"), /satisfies CityRegistry/);
   assert.match(readFileSync(join(root, "app/generated/shibuya/pages/juminhyo-copy.tsx"), "utf8"), /<ResidentApplication/);
 });

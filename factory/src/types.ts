@@ -63,6 +63,10 @@ export const cityThemeSchema = z.object({
   city: localized, logo: text,
   colors: z.object({ primary: z.string().regex(/^#[\da-f]{6}$/i), accent: z.string().regex(/^#[\da-f]{6}$/i) }),
   site: z.url(), cite: z.object({ logo: z.url() }),
+  // Optional for themes discovered before generic discovery existed.
+  primary_lang: z.enum(["en", "ja"]).optional(),
+  // "official": the name appears on the city's own site; "translated": a labelled model translation.
+  name_source: z.object({ en: z.enum(["official", "translated"]), ja: z.enum(["official", "translated"]) }).optional(),
 });
 
 export type RequestType = z.infer<typeof requestTypeSchema>;

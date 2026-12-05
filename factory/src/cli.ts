@@ -13,9 +13,17 @@ async function main() {
   if (command === "discover" && city && proc && source && extra.length % 2 === 0 &&
       extra.every((arg, index) => index % 2 === 1 || arg === "--reference")) {
     const id = requestId.parse(`${city}/${proc}`);
-    const { files, theme } = await discover(repoRoot, id, source, fetch, extra.filter((_, index) => index % 2 === 1));
+    // Only called when the city's site names it in one language; the result is labelled "translated".
+    const translate = async (name: string, to: "en" | "ja") => {
+      const reply = JSON.parse(await anthropicCompiler().generate(
+        `Give the official ${to === "ja" ? "Japanese" : "English"} name of the municipality "${name}" as {"name": "..."}.`));
+      if (typeof reply?.name !== "string" || !reply.name.trim() || reply.name.length > 40) throw new Error("Invalid city name translation");
+      return reply.name.trim();
+    };
+    const { files, theme, themeError } = await discover(repoRoot, id, source, fetch, extra.filter((_, index) => index % 2 === 1), translate);
     console.log(`Cached / 保存済み: sources/${id}/ (${Object.keys(files).join(", ")})`);
-    if (theme) console.log(`Theme / テーマ: bundles/${slug.parse(city)}/theme.json`);
+    if (theme) console.log(`Theme / テーマ: bundles/${slug.parse(city)}/theme.json (${theme.city.en} / ${theme.city.ja})`);
+    else console.warn(`City identity not found / 自治体の識別情報なし: ${themeError}`);
     return;
   }
   if (command === "compile" && city && proc && !source) {
