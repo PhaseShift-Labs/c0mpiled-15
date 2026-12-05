@@ -2,78 +2,72 @@
 
 # Ideation
 
-## Yesterday's build: keep the learnings, not the code
-What we built on Dec 4 (Company OS plugin, brain-search, workbench prototypes) turned out weak,
-probably because it was built without frontier models. So:
-- **Don't import or extend that code.** Start fresh in this repo, so it's also clean for the hackathon rules.
-- **Build with frontier models** (Claude Opus 5.5 in Claude Code/Delta, Codex as reviewer). This is non-negotiable today.
-- **Lesson:** a factory is only as good as its weakest model. Weak models make convincing-looking output
-  that falls apart, which is exactly why *proof gates* matter. Use that in the pitch.
-- **Tension to decide in ideation:** the air-gapped story needs local models, but local models were the
-  weak link. Options: (a) frontier models build the product, and the *verify* step plus one gated stage
-  run fully offline (verification needs no model at all); (b) treat models as pluggable, demo on
-  frontier, and show the gates catching a weaker local model's mistakes; (c) choose a primary RFS that
-  doesn't need air-gapped (e.g. AI for Local Governments). Recommendation: (b). The demo then shows
-  the gates catching bad model output, which is the core value.
+## Where we are (sources, all from the Studio)
+1. **Nov 26: "Hackathon idea ranking and feasibility"** (claude.ai, then a doc). Scored all **88 cells
+   (11 RFS × 8 SDLC stages)** on verification fit, incumbent gap, 8h buildability, judge pull and team edge.
+   Result: **#1 Air-gap update gate**, **#2 助成金 rules factory**, **#3 自治体 Fit&Gap**. Six RFS were dropped.
+2. **Dec 4: City Hall spikes on the Studio** (Antigravity) plus the blueprint `c0mpiled15-city-hall-plan.md`.
+   The team moved to **AI for Local Governments / City Hall**: a factory that compiles a city's official
+   pages and PDFs into a verified citizen app and staff console.
+3. **The spikes were weak.** The verdict was "a parameterized template, not a factory", running on local
+   Qwen4-35B-A3B + Inkling-2-Mini. **Keep the learnings, not the code** (see below).
 
-## Essential ideas worth keeping
-- **Valli's Company OS thinking (Antigravity session, Dec 4):** *"Formalized, human-validated specs +
-  deterministic gates + contradiction logs give enterprises auditable proof of what the system
-  guarantees instead of asking a compliance officer to read 100K lines of generated code."* Also **Gate
-  Proof**: every agent slice surfaces (a) an executable gate proof (tests, invariants, screenshots, error-loop
-  trace), (b) a mental-model delta, (c) a contradiction check, and (d) a "teach me this change" walkthrough.
-- **Same session:** on-prem/air-gapped inference for enterprise customers; local models on the Studio
-  (Ornith-1.5-35B, Inkling 2 Mini) and Sandcastle-style isolation for agent workers.
-- **Research note (Rauch, Nov 19):** a "Software Factory Rubric" that measures *signal-to-resolution latency*;
-  DeepSec-style multi-model red-teaming of code before adoption.
+## Lead direction: City Hall Software Factory (AI for Local Governments)
+> Prompt: *"Build a citizen portal + staff console for **City A** covering procedures **X, Y, Z**"* → the factory
+> discovers official sources, compiles a verified, bilingual, polished app, and proves it with gates.
 
-## Recommended direction: **Proof-Carrying Software Factory**
-> An agent software factory for regulated and air-gapped organizations. Every stage emits a signed
-> proof, so an auditor verifies the *process* instead of reading the code.
-
-**Factory (the main thing we're judged on)**
-| Stage | What our agents do | Proof emitted |
+**Factory stages (pick 2–3, don't claim all 8):**
+| Stage | What the factory does | Machine-checkable gate |
 |---|---|---|
-| 1 Spec & Requirements | Regulation/policy text → numbered, testable requirements (human approves) | `spec.attest`: source doc hash → requirement IDs |
-| 3 Code Gen | Agent implements against requirement IDs, in a sandbox | `build.attest`: model, prompt hash, diff hash |
-| 4 Testing & QA | Generated tests, one or more per requirement; traceability matrix | `test.attest`: req ID → test → result |
-| 5 Review & Security | Second model red-teams; contradiction check vs spec | `review.attest`: findings, resolved/accepted |
-| (6 Deploy) | Only artifacts with a complete proof chain can ship | `release.attest`: Merkle root of all of the above |
+| 01 Spec | Official HTML/PDF → typed `CityBundle` (rules, fees, deadlines, forms, depts), every fact with a **verbatim citation** | **G1** deterministic citation check (NFKC-normalized, CJK ≥4 chars) |
+| 04 QA | **Hidden holdout scenarios**, written *before* compiling and kept out of the compiler's context: counter-rejection traps, fee edge cases, **out-of-scope refusal traps** | **G2** holdouts + Playwright E2E on the generated app |
+| 05 Review | Cross-family frontier auditor; blocking vs advisory issues | **G3** auditor must cite a clause for every blocking issue |
+| 08 Maintenance | Staff uploads an amended PDF or photo → rule diff → regression holdouts → `effective_date` staging → 1-click publish | Old holdout fails, new one passes |
 
-`verify <dossier>` recomputes hashes and checks ed25519 signatures against
-**in-toto/SLSA-shaped** statements. Tampering with any file or step makes verification fail and names
-the broken link. Output is an **auditor-readable compliance dossier** (HTML/PDF).
+**Demo moment** ("壊して、検品ゲートで止める": break it and stop it at the inspection gate, from the Nov 26 lecture): compile Shinjuku live → a gate
+catches a real error → auto-repair → green → app live. Then a staff member uploads an amended form → diff → regression → publish.
 
-**RFS fit:** primary **AI for Air-Gapped Environments** (the whole factory runs on local models and needs no
-network), with **Own Your Own Intelligence** and **AI for Local Governments** as secondary fits, because the demo
-product is a local-government tool.
+**Seed targets (verified HTTP 200 on Dec 4):** Shibuya 住民票の写し + form PDF, 児童手当; Shinjuku 児童手当; Boston
+resident parking + form PDF. Avoid `sf.gov` (WAF). Cache raw pages and PDFs immediately (Wi-Fi insurance).
 
-**Product the factory builds live (pick one small one):**
-- Permit-application checker for a city (a zoning rule PDF becomes the spec)
-- Benefits-eligibility screener (also touches *Plaid for Government Benefits*)
-- Procurement/FOI request triage
+## Learnings to keep from the spikes (do not reuse their code)
+- **Frontier models for everything that generates or answers.** Local models produced 中小企業supported課,
+  mixed-language output, ignored refusals, and Inkling had a 6k-token reasoning loop. Shisa AI's $50 credits are for the
+  *same* Qwen4-35B-A3B, so use them only for bulk/cheap side jobs, if at all.
+- **A template that swaps JSON per city is not a factory.** The factory must *generate the app* (code + tests) per
+  city/prompt. That's what judges score.
+- **One source URL gives tunnel vision** (Boston "moved here" → assumed you have a car). Use multi-procedure
+  life-event flows that *ask* (car? kids? renting?).
+- **Cite-or-refuse is binary.** Out of scope → hard refuse + a "request this procedure" button, never freestyled steps.
+- **Language lock:** answer in the language of the question; the UI is bilingual EN/JA with shared IDs.
+- **Gate 2 must split blocking vs advisory**, and repair must be a surgical patch against the previous bundle, not a full recompile.
+- **JSON reliability:** use `json_object` mode, enough token headroom, and retry on empty output.
+- Filter PDF links by anchor text (`申請書`/`請求書`/`application`/`form`).
 
-**Bilingual (EN/JA) by design:** the input is a real **Japanese municipal regulation** (e.g. a Shibuya/Tokyo
-ordinance or a 自治体 permit rule). The factory produces requirements, the product UI and the compliance
-dossier in **both Japanese and English**, with requirement IDs shared across languages so an
-auditor in either language checks the same proof. This plays to the Tokyo venue and to Japanese judges, and it's
-a real moat: most compliance tooling is English-only.
+## Honest risks (from the Nov 26 ranking)
+- Incumbents: Polimorphic, CivicPlus Agent, municipal ChatGPT wrappers (RAG chatbots); US permit review is crowded.
+  **Our wedge is the factory and its verification, not the chatbot.**
+- Lecture warning: UI-heavy work suits agents badly. Keep the generated UI on a fixed design system and make
+  the *gates* the star.
+- Buyers (自治体) are slow. "Launch tomorrow" = any ward can compile its own app from public pages today.
 
-**Demo moment:** (1) Feed the regulation into the factory, which builds the app with a green dossier. (2) Secretly edit
-one generated line. (3) `verify` turns red: "test.attest for REQ-7 no longer matches build". (4) Re-run the factory,
-which fixes it and turns green.
+## Fallbacks (if lead is rejected at 15:00)
+- **Air-gap update gate** (Nov 26 #1): an agent prepares a dependency or model update; gates: no-egress sandbox,
+  allowlist, offline CVE check, a calibrated local decision model (held-out reliability plot); AUTOAPPROVE.md.
+  Note: c0mpiled-13's 3rd place was an egress blocker called "Airlock".
+- **助成金 rules factory** (Nov 26 #2): one grant's 支給要領 becomes rules with citations, checked against Q&A holdouts and re-run on each revision.
 
-## Alternatives (for discussion)
-- **B: Compliance-spec agent only.** Regulation becomes executable tests that gate the build. Easier, less "factory".
-- **C: Air-gapped model supply chain.** Signed, reproducible fine-tune and eval pipeline for a vertical model.
-  Uses our ML strengths best, but it's hard to show in 90 seconds.
+## Judges to design for
+YC founders (Linzumi, GBrain, Riviera, Circleback, s2, Summer Engine, Liquid Energy) + investors. Past
+c0mpiled winners showed **held-out numbers**, a **Japan-specific need**, a **complete workflow for a sharp user**, and a
+**clear pitch**. Put a number on screen (e.g. "holdouts: 7/10 → 10/10 after repair; 0 uncited facts").
 
-## Questions to settle in the first 30 minutes
-1. Do we lock direction A? Which product do we build live?
-2. Which models: local (Ollama/MLX) for the air-gapped claim, plus a frontier model for speed during dev?
-3. Signing format: in-toto statement JSON + ed25519 (recommended) or sigstore/cosign?
-4. Who's the pitch persona: a city IT lead, a defense contractor's compliance officer, or a bank?
-5. Roles (see PLAYBOOK.md).
+## Questions to settle (15:00–15:40)
+1. Lock City Hall, or switch to a fallback?
+2. Which city/procedures live (pre-compiled Shibuya + **live** Shinjuku?) and is there a US city for generality?
+3. Which 2–3 stages do we claim (recommendation: 01 + 04 + 08, with 05 inside the gates)?
+4. App generation: the factory emits Next.js from a fixed template/design system (safe), or free-form (risky)?
+5. Roles and the cut line at 17:30.
 
 ## Decision log
 | Time (JST) | Decision | Who |

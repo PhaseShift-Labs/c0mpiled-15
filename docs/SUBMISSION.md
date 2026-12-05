@@ -12,16 +12,16 @@
 - [ ] Video uploaded (unlisted YouTube or Loom), link tested in a private window
 - [ ] Submitted via the event's form/channel (confirm the method at the 14:30 opening)
 - [ ] **Bilingual:** English voiceover + Japanese subtitles (or the reverse); README has EN + JA (`README.ja.md`)
-- [ ] Screenshot of the green dossier + red tamper result in `demo/`
+- [ ] Screenshots in `demo/`: gate FAIL → repair → PASS, the generated app in EN and JA, the staff diff
 
-## 90-second video script (draft for the recommended direction)
+## 90-second video script (draft for the City Hall lead)
 | Time | Shot | Line |
 |---|---|---|
-| 0–10s | Title | "Regulated orgs can't use AI-written code because nobody can audit 100K lines." |
-| 10–20s | Japanese regulation goes in | "Our factory turns the regulation itself into a bilingual spec. Models are pluggable, even fully offline ones." |
-| 20–45s | Pipeline running: spec, code, test, review | "Every stage leaves a signed proof: which requirement, which model, which test, which reviewer." |
-| 45–60s | Green dossier | "The output is a compliance dossier an auditor can verify in one command." |
-| 60–75s | Tamper with one line, verify turns red | "Change one line and the proof chain breaks, pointing at the exact requirement." |
-| 75–90s | RFS + close | "A weak model? The gates catch it. The factory brings the proof, not just the code." (+ named RFS) |
+| 0–10s | Title | "1,718 cities in Japan, 19,000 in the US: same procedures, different PDFs, no engineers. RAG chatbots hallucinate fees." |
+| 10–20s | Prompt: "Shinjuku: 児童手当, 転入届" | "Our factory finds the official pages and forms and compiles them into a typed spec where every fact cites its source." |
+| 20–45s | Gates: hidden holdouts FAIL → auto-repair → PASS | "Hidden holdout scenarios it never saw catch a real error; it repairs itself until every gate is green." |
+| 45–60s | Generated app, EN ⇄ JA | "Out comes a bilingual citizen app that cites or refuses. No made-up departments, ever." |
+| 60–75s | Staff uploads amended form → diff → regression → publish | "When a rule changes, staff upload the new form; the factory diffs, re-tests, and stages it." |
+| 75–90s | Number + close | "Holdouts 7/10 → 10/10, 0 uncited facts. AI for Local Governments: any city, launchable tomorrow." |
 
 Record the screen at 1080p with voiceover. Do one take of the full flow first, then cut it.
