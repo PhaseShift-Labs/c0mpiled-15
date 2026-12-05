@@ -44,7 +44,7 @@ const T = {
     start: "Build the app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open the app",
     emptyTitle: "Start with a city", empty: "Enter a city and country, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
-    log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run" },
+    log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run", stopped: "Stopped" },
     run: "Factory run", cards: (n) => `${n} cards`, stepsDone: (d, n) => `${d} of ${n} steps done`, running: "The factory is working…",
     quotes: "Quotes checked", visible: "Visible tests", hidden: "Hidden tests", notScored: "Not scored yet",
     whatStep: "What this step does", result: "Result", technical: "Technical detail", schema: "View schema", procedure: "Procedure", theme: "Theme",
@@ -69,7 +69,7 @@ const T = {
     start: "アプリをつくる", building: "作成中…", runs: "実行履歴", apps: "自治体アプリ", open: "アプリを開く",
     emptyTitle: "自治体から始める", empty: "都市名と国を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
-    log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行" },
+    log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行", stopped: "中断" },
     run: "ファクトリーの実行", cards: (n) => `カード${n}枚`, stepsDone: (d, n) => `${n}工程中${d}工程が完了`, running: "ファクトリーが作業中…",
     quotes: "引用の照合", visible: "公開テスト", hidden: "非公開テスト", notScored: "未採点",
     whatStep: "この工程", result: "結果", technical: "技術的な詳細", schema: "スキーマを見る", procedure: "手続き", theme: "表示",
@@ -116,15 +116,47 @@ function stageKey(stage) {
 }
 
 // Last status per (id, stage) from the run's event log.
-function summarize(events) {
+// A run without a final event is "working" only while the factory still has a build running for it; otherwise it was
+// interrupted (console restarted, process killed) and shows as stopped instead of pulsing forever.
+function summarize(events, live = false) {
   const start = events.find((e) => e.stage === "run" && e.status === "started");
   let procedures = [];
   let gates = false;
   try { const d = JSON.parse(start?.detail ?? "{}"); procedures = d.procedures ?? []; gates = !!d.gates; } catch {}
   const state = new Map();
-  for (const e of events) state.set(`${e.id}|${stageKey(e.stage)}`, e);
-  const end = [...events].reverse().find((e) => e.stage === "run" && e.status !== "started");
-  return { procedures, gates, state, end, city: start?.id };
+  const began = new Map(); // when each step first started, for elapsed times and durations
+  for (const e of events) {
+    const key = `${e.id}|${stageKey(e.stage)}`;
+    if (e.status === "started" && !began.has(key)) began.set(key, Date.parse(e.at));
+    state.set(key, e);
+  }
+  let end = [...events].reverse().find((e) => e.stage === "run" && e.status !== "started");
+  if (!end && !live) {
+    end = { stage: "run", status: "stopped" };
+    for (const [key, e] of state) if (e.status === "started") state.set(key, { ...e, status: "stopped" });
+  }
+  return { procedures, gates, state, end, city: start?.id, began, startedAt: start ? Date.parse(start.at) : undefined };
+}
+
+function duration(ms) {
+  if (!(ms >= 0)) return "";
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+// Typical duration of each step, from earlier finished runs (median), so a running step can say "usually ~2m".
+function typicalDurations(runs) {
+  const samples = new Map();
+  for (const r of runs) {
+    const s = summarize(r.events, true);
+    for (const [key, e] of s.state) {
+      const began = s.began.get(key);
+      if (!began || (e.status !== "passed" && e.status !== "failed")) continue;
+      const stage = key.split("|")[1];
+      samples.set(stage, [...(samples.get(stage) ?? []), Date.parse(e.at) - began]);
+    }
+  }
+  return new Map([...samples].map(([stage, list]) => [stage, list.sort((a, b) => a - b)[Math.floor(list.length / 2)]]));
 }
 
 // The factory's event details are written for logs; say the same thing in plain words, in the reader's language.
@@ -195,7 +227,7 @@ function Card({ data }) {
     <${Handle} type="target" position=${data.vertical ? Position.Top : Position.Left} style=${{ opacity: 0 }} />
     <div className="head"><span className="ico" style=${{ "--c": color }}><${Icon} name=${data.icon} /></span><div className="title">${data.title}</div></div>
     ${data.detail && html`<div className="desc">${data.detail}</div>`}
-    <div className="foot">${data.kicker ? html`<span className="meta">${data.kicker}</span>` : html`<span></span>`}<span className=${`pill ${data.status}`}>${t.status[data.status] ?? data.status}</span></div>
+    <div className="foot">${data.kicker || data.time ? html`<span className="meta">${[data.kicker, data.time].filter(Boolean).join(" · ")}</span>` : html`<span></span>`}<span className=${`pill ${data.status}`}>${t.status[data.status] ?? data.status}</span></div>
     <${Handle} type="source" position=${data.vertical ? Position.Bottom : Position.Right} style=${{ opacity: 0 }} />
   </div>`;
 }
@@ -237,7 +269,12 @@ function layoutSteps(nodes, box) {
 }
 
 function App() {
-  const [lang, setLang] = useState(() => { try { return localStorage.getItem("factory-lang") || "en"; } catch { return "en"; } });
+  // ?lang=ja|en from a link (e.g. the city app's staff menu) wins; otherwise the last choice in this browser.
+  const [lang, setLang] = useState(() => {
+    const fromUrl = new URLSearchParams(location.search).get("lang");
+    if (fromUrl === "ja" || fromUrl === "en") return fromUrl;
+    try { return localStorage.getItem("factory-lang") || "en"; } catch { return "en"; }
+  });
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === "light" ? "light" : "dark");
   const t = T[lang];
   const [state, setState] = useState({ cities: [], runs: [], logs: {} });
@@ -273,7 +310,10 @@ function App() {
   const run = runDir ? state.runs.find((r) => r.dir === runDir)
     : follow ? state.runs.find((r) => r.city === follow.city && Date.parse(r.events[0]?.at ?? "") >= follow.since - 5_000)
     : undefined;
-  const summary = useMemo(() => run ? summarize(run.events) : null, [run]);
+  const liveDirs = new Set(state.cities.filter((c) => c.building)
+    .map((c) => state.runs.find((r) => r.city === c.city)?.dir).filter(Boolean));
+  const summary = useMemo(() => run ? summarize(run.events, liveDirs.has(run.dir)) : null, [run, liveDirs.has(run?.dir)]);
+  const typical = useMemo(() => typicalDurations(state.runs), [state.runs]);
   const cityInfo = state.cities.find((c) => c.city === summary?.city);
   const runProcs = (cityInfo?.procedures ?? []).filter((p) => summary?.procedures.includes(p.id));
   const keysFor = (s) => ["discover", "author", "compile", ...(s.gates ? ["gate", "repair"] : [])];
@@ -300,6 +340,17 @@ function App() {
     const ev = (id, key) => summary.state.get(`${id}|${key}`);
     const runOver = !!summary.end;
     const status = (id, key) => ev(id, key)?.status ?? (runOver ? "skipped" : "waiting");
+    // "1m 42s" when done; "0m 42s · usually ~2m" while running.
+    const timeFor = (id, key) => {
+      const began = summary.began.get(`${id}|${key}`);
+      const e = ev(id, key);
+      if (!began || !e) return "";
+      if (e.status === "started") {
+        const usual = typical.get(key);
+        return `${duration(Date.now() - began)}${usual ? ` · ${lang === "ja" ? "通常" : "usually"} ~${duration(usual)}` : ""}`;
+      }
+      return e.status === "stopped" ? "" : duration(Date.parse(e.at) - began);
+    };
     const nodes = [], edges = [];
     const add = (id, data) => nodes.push({ id, type: "card", data: { lang, selected: selected === id, ...data }, position: { x: 0, y: 0 } });
     const link = (a, b) => edges.push({ id: `${a}->${b}`, source: a, target: b, type: "smoothstep" });
@@ -311,7 +362,7 @@ function App() {
     if (!focus) {
       for (const id of summary.procedures) {
         const sts = keysFor(summary).map((k) => status(id, k));
-        const overall = sts.includes("failed") ? "failed" : sts.includes("started") ? "started"
+        const overall = sts.includes("failed") ? "failed" : sts.includes("started") ? "started" : sts.includes("stopped") ? "stopped"
           : sts.every((s) => s === "passed" || s === "skipped") && sts.some((s) => s === "passed") ? "passed" : runOver ? "skipped" : "waiting";
         // The card says the latest thing that happened to this procedure.
         const latest = [...keysFor(summary)].reverse().find((k) => ev(id, k)?.detail);
@@ -334,7 +385,8 @@ function App() {
         const nodeId = `${focus}:${key}`;
         const e = ev(owner, key);
         add(nodeId, { icon: key, kicker: `${lang === "ja" ? "工程" : "Step"} ${i + 1}${key === "compile" ? " · G1" : key === "gate" ? " · G2" : ""}`, title: t.stages[key][0],
-          detail: friendly(key, e?.detail, lang, e?.status) || t.stages[key][1], status: status(owner, key), stage: key, owner, raw: e?.detail });
+          detail: friendly(key, e?.detail, lang, e?.status) || t.stages[key][1], status: status(owner, key), stage: key, owner, raw: e?.detail,
+          time: timeFor(owner, key) });
         ids.push(nodeId);
       });
       add("app", appData);
@@ -386,7 +438,7 @@ function App() {
 
   const sel = graph.nodes.find((n) => n.id === selected);
   const building = state.cities.some((c) => c.building);
-  const runStatus = (r) => { const s = summarize(r.events); return s.end ? s.end.status : "started"; };
+  const runStatus = (r) => summarize(r.events, liveDirs.has(r.dir)).end?.status ?? "started";
   const fmt = (iso) => { try { return new Date(iso).toLocaleTimeString(lang === "ja" ? "ja-JP" : "en-US", { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
   const cityLabel = cityInfo?.name?.[lang] ?? summary?.city;
   const focusTitle = focus && (cityInfo?.procedures.find((p) => p.id === focus)?.title?.[lang] ?? entries.find((e) => e.proc === focus.split("/")[1])?.title ?? focus);
@@ -445,7 +497,7 @@ function App() {
         <div className="grow">
           <span className="k"><${Icon} name="factory" /> ${t.run} · ${fmt(run.events[0]?.at)} · ${t.cards(graph.nodes.length)}</span>
           <h1>${cityInfo?.logo && html`<img src=${cityInfo.logo} alt="" />`}${focus ? focusTitle : cityLabel}</h1>
-          <p>${summary.end ? t.stepsDone(headline.done, headline.total) : `${t.running} ${t.stepsDone(headline.done, headline.total)}`}</p>
+          <p>${summary.end ? t.stepsDone(headline.done, headline.total) : `${t.running} ${t.stepsDone(headline.done, headline.total)}`}${summary.startedAt ? ` · ${summary.end?.at ? duration(Date.parse(summary.end.at) - summary.startedAt) : summary.end ? "" : duration(Date.now() - summary.startedAt)}` : ""}</p>
           <div className="progress" aria-hidden="true"><i style=${{ width: `${headline.total ? (headline.done / headline.total) * 100 : 0}%` }}></i></div>
           <div className="scores">${score(t.quotes, headline.quotes)}${score(t.visible, headline.visible)}${score(t.hidden, headline.hidden)}</div>
         </div>

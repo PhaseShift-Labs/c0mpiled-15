@@ -51,7 +51,8 @@ export async function build(root: string, city: string, procedures: { proc: stri
     }
   };
   const compiled: string[] = [];
-  for (const { proc, url } of procedures) {
+  // Procedures are independent until assembly, so build up to three at once; each writes only its own files.
+  const buildOne = async ({ proc, url }: { proc: string; url: string }) => {
     const id = requestId.parse(`${city}/${proc}`);
     // Reuse an existing snapshot: rediscovering would drop reference PDFs configured when it was first cached.
     if (existsSync(repoPath(root, `sources/${id}/source.json`))) {
@@ -59,23 +60,32 @@ export async function build(root: string, city: string, procedures: { proc: stri
     } else if (!await attempt(id, "discover", async () => {
       const { files, theme, themeError } = await discover(root, id, url, deps.fetcher ?? fetch, [], deps.translate);
       return `${Object.keys(files).length} source file(s); city identity: ${theme ? `${theme.city.en} / ${theme.city.ja}` : themeError}`;
-    })) continue;
+    })) return;
     // The suite is frozen once written; never regenerate it.
     // Both test sets are frozen once written; never regenerate them. Written before any schema exists.
     await attempt(id, "author tests", async () => {
-      const counts: string[] = [];
-      for (const set of ["visible", "hidden"] as const) {
+      // The two sets are independent model calls; write them at the same time.
+      const counts = await Promise.all((["visible", "hidden"] as const).map(async (set) => {
         const kept = existsSync(repoPath(root, testSetPath(id, set)));
-        const n = kept ? "kept" : await authorTests(root, id, deps.author(), set);
-        counts.push(`${set} ${n}`);
-      }
+        return `${set} ${kept ? "kept" : await authorTests(root, id, deps.author(), set)}`;
+      }));
       return `test sets frozen: ${counts.join(" · ")}`;
     });
     if (await attempt(id, "compile + G1", async () => {
-      const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => log(`  ${message.split("\n")[0]}`));
+      const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => {
+        log(`  ${message.split("\n")[0]}`);
+        // Show the retry on the card while the step is still running.
+        emit({ id, stage: "compile + G1", status: "started", detail: message.split("\n")[0].slice(0, 200) });
+      });
       return `${verbatim}/${checked} citations verbatim`;
     })) compiled.push(id);
-  }
+  };
+  const queue = [...procedures];
+  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) await buildOne(next);
+  }));
+  // Keep the run order stable for gating and reports regardless of which procedure finished first.
+  compiled.sort((a, b) => procedures.findIndex((p) => a.endsWith(`/${p.proc}`)) - procedures.findIndex((p) => b.endsWith(`/${p.proc}`)));
   const assembled = createRuntime(root).listRequestTypes(city).length > 0 &&
     await attempt(city, "assemble city app", async () => {
       const { pages, city: manifest } = assemble(root, city);

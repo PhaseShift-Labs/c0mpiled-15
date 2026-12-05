@@ -62,7 +62,9 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
     }
 
     const city = bundle.id.split("/")[0];
-    for (const scenario of cases) {
+    // Each case runs in its own page and context-free chat, so three at a time is safe and ~3x faster.
+    const queue = [...cases];
+    const runCase = async (scenario: Holdout) => {
       const page = await browser.newPage();
       let reason: string | undefined;
       let rulesCheck: "matched" | "mismatched" | "not_run" = "not_run";
@@ -98,7 +100,12 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
       }
       if (reason) failed.push({ id: scenario.id, class: scenario.class, reason, rules_check: rulesCheck,
         ...(observed && /^[a-z_]{1,40}$/.test(observed) ? { observed } : {}) });
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(Number(process.env.FACTORY_GATE_CONCURRENCY || 3), queue.length) }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await runCase(next);
+    }));
+    // Report failures in suite order, whatever order they finished in.
+    failed.sort((a, b) => cases.findIndex((c) => c.id === a.id) - cases.findIndex((c) => c.id === b.id));
   } finally {
     await browser.close();
   }
