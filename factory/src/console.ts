@@ -11,7 +11,7 @@ import { locateCity } from "./locate.ts";
 import { resolveCity, type CityCandidate } from "./resolve.ts";
 import { createRuntime } from "./runtime.ts";
 import { officialUrl, setCityIdentity } from "./sources.ts";
-import { repoPath } from "./storage.ts";
+import { repoPath, writeJson } from "./storage.ts";
 import { requestId, slug } from "./types.ts";
 
 const page = fileURLToPath(new URL("../console/index.html", import.meta.url));
@@ -83,6 +83,17 @@ export function withCachedSlugs<T extends { proc: string; url: string }>(entries
 export function startConsole(root: string, port = 3300) {
   // Catalog results this console has offered: a build may only use procedures picked from them.
   const offered = new Map<string, string>();
+  // Titles of offered pages (url → link text), so a run keeps showing real titles instead of slugs.
+  const offeredTitles = new Map<string, string>();
+  const remember = (entry: { url: string; proc: string; title?: string }) => {
+    offered.set(entry.url, entry.proc);
+    if (entry.title) offeredTitles.set(entry.url, entry.title);
+  };
+  // Procedure titles chosen in this console, persisted so reloads and later runs never fall back to raw slugs.
+  const titlesFile = "runs/procedure-titles.json";
+  const readTitles = (): Record<string, string> => {
+    try { return JSON.parse(readFileSync(repoPath(root, titlesFile), "utf8")); } catch { return {}; }
+  };
   // Candidates this console has resolved: only these can be selected (government domains only).
   const resolved = new Map<string, CityCandidate>();
   // Pre-select the real procedures: one model call when a key is set, title words otherwise.
@@ -141,7 +152,7 @@ export function startConsole(root: string, port = 3300) {
   async function select(c: CityCandidate) {
     const guides = c.guides.length ? c.guides : [{ title: c.name.local ?? c.name.en ?? c.label, url: c.home }];
     const entries = await triage(withCachedSlugs(await catalog(guides[0].url).catch(() => []), cachedSlugs(root, c.slug)));
-    for (const entry of entries) offered.set(entry.url, entry.proc);
+    for (const entry of entries) remember(entry);
     return { city: c.slug, home: c.home, label: c.label, name: { en: c.name.en, ja: c.name.local }, guides, entries };
   }
 
@@ -207,8 +218,23 @@ export function startConsole(root: string, port = 3300) {
         const runtime = createRuntime(root);
         return send(res, 200, { bundle: runtime.getRequestType(id), report: runtime.latestReport(id) });
       }
+      if (req.method === "GET" && url.pathname === "/api/app-status") {
+        // Is this city's app answering yet? Only the loopback URLs the console already knows are ever probed.
+        const city = slug.parse(url.searchParams.get("city"));
+        const target = appUrls()[city];
+        let serving = false;
+        try {
+          const app = new URL(target ?? "");
+          if (app.protocol === "http:" && ["127.0.0.1", "localhost"].includes(app.hostname)) {
+            const probe = await fetch(new URL("/?lang=en", app), { redirect: "manual", signal: AbortSignal.timeout(2_000) });
+            await probe.body?.cancel();
+            serving = probe.ok;
+          }
+        } catch { serving = false; }
+        return send(res, 200, { serving });
+      }
       if (req.method === "GET" && url.pathname === "/api/state") {
-        return send(res, 200, { cities: cities(), runs: runs(),
+        return send(res, 200, { cities: cities(), runs: runs(), titles: readTitles(),
           logs: Object.fromEntries([...logs].map(([city, lines]) => [city, lines.slice(-40)])) });
       }
       if (req.method === "POST" && url.pathname === "/api/locate") {
@@ -225,7 +251,7 @@ export function startConsole(root: string, port = 3300) {
         } : undefined;
         const located = await locateCity(body.name, body.country, fetch, suggest);
         const entries = await triage(withCachedSlugs(await catalog(located.guides[0].url).catch(() => []), cachedSlugs(root, located.city)));
-        for (const entry of entries) offered.set(entry.url, entry.proc);
+        for (const entry of entries) remember(entry);
         return send(res, 200, { ...located, entries });
       }
       if (req.method === "POST" && url.pathname === "/api/resolve") {
@@ -256,7 +282,7 @@ export function startConsole(root: string, port = 3300) {
         const found = await catalog(officialUrl(body.url).href);
         const entries = await triage(typeof body.city === "string" && slug.safeParse(body.city).success
           ? withCachedSlugs(found, cachedSlugs(root, body.city)) : found);
-        for (const entry of entries) offered.set(entry.url, entry.proc);
+        for (const entry of entries) remember(entry);
         return send(res, 200, { entries });
       }
       if (req.method === "POST" && url.pathname === "/api/runs") {
@@ -272,6 +298,13 @@ export function startConsole(root: string, port = 3300) {
           if (!proc) throw new Error("Only procedures from a catalog result can be built / カタログの手続きのみ");
           return `${slug.parse(proc)}=${href}`;
         });
+        const titles = readTitles();
+        for (const value of body.procedures) {
+          const href = officialUrl(String(value)).href;
+          const title = offeredTitles.get(href);
+          if (title) titles[`${city}/${offered.get(href)}`] = title.slice(0, 120);
+        }
+        writeJson(root, titlesFile, titles);
         // argv array, never a shell: URLs and slugs are passed verbatim and validated above.
         // --fast (the build CLI's fast path) is passed only when asked for, since older CLIs reject unknown flags.
         spawnFactory(city, ["build", city, ...picked,

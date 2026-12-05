@@ -47,6 +47,10 @@ const T = {
     gates: "Also test the app (needs the city app running)",
     start: (n) => `Build ${n} procedure${n === 1 ? "" : "s"}`, building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
     emptyTitle: "Start with a city", empty: "Enter a city, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
+    viewMap: "Map", viewLive: "Live app", activity: (n) => `Activity (${n})`, noActivity: "Nothing has happened yet.",
+    liveWaiting: "The app appears here as soon as the first procedure is ready.",
+    liveSoFar: (n, done) => done ? `${n} procedure${n === 1 ? "" : "s"} · done` : `${n} procedure${n === 1 ? "" : "s"} so far · building…`,
+    liveNoApp: "This city has no app address configured for a live preview.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run", stopped: "Stopped", held: "Skipped" },
     autofixed: "Auto-fixed", fixes: "What the factory fixed on its own", suggest: "Could improve with",
@@ -81,6 +85,10 @@ const T = {
     gates: "アプリの検証も行う（自治体アプリの起動が必要）",
     start: (n) => `${n}件の手続きをつくる`, building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
     emptyTitle: "自治体から始める", empty: "自治体名を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
+    viewMap: "マップ", viewLive: "ライブアプリ", activity: (n) => `アクティビティ（${n}）`, noActivity: "まだ何も起きていません。",
+    liveWaiting: "最初の手続きができしだい、ここにアプリが表示されます。",
+    liveSoFar: (n, done) => done ? `手続き${n}件 · 完了` : `これまでに手続き${n}件 · 作成中…`,
+    liveNoApp: "この自治体にはライブ表示用のアプリのアドレスが設定されていません。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行", stopped: "中断", held: "見送り" },
     autofixed: "自動修正", fixes: "ファクトリーが自動で修正した内容", suggest: "追加すると改善できるもの",
@@ -200,6 +208,84 @@ function autoFixesIn(detail) {
 function skipped(detail) {
   const m = (detail ?? "").match(/^Skipped(?: after retries)?:\s*(.*?)(?:\s*·\s*could improve with:\s*(.*))?$/);
   return m ? { reason: m[1], suggestion: m[2] } : undefined;
+}
+
+// A slug is never shown as a title: "help-with-food-costs" → "Help with food costs", "advice" → "Advice".
+// Japanese (or any non-Latin) text is left as is.
+function humanise(text) {
+  const t = String(text ?? "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  return /^[a-z]/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+}
+
+// The full text of a failure or skip for the Details pane: the reader's language, never truncated (cards clamp it).
+function fullText(detail, lang, status) {
+  // Skips show their reason (friendly) and their suggestion separately, so only failures need the full text.
+  if (!detail || status !== "failed") return "";
+  const [en, jp] = detail.split(" / ");
+  return lang === "ja" && jp ? jp : en;
+}
+
+// Only a city app on this machine may be shown in the live preview.
+function loopbackApp(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname) && url.port ? url : null;
+  } catch { return null; }
+}
+
+// One line of the activity feed, in plain words and the reader's language.
+function activityLine(e, lang) {
+  const ja = lang === "ja";
+  const key = stageKey(e.stage);
+  const d = e.detail ?? "";
+  if (e.stage === "run") {
+    if (e.status === "started") {
+      let n = 0;
+      try { n = JSON.parse(d).procedures?.length ?? 0; } catch {}
+      return ja ? `ファクトリーの実行を開始（手続き${n}件）` : `Factory run started (${n} procedure${n === 1 ? "" : "s"})`;
+    }
+    const m = d.match(/(\d+)\/(\d+) steps/);
+    return ja ? `実行が終了${m ? `（${m[2]}工程中${m[1]}工程が完了）` : ""}` : `Run finished${m ? ` (${m[1]} of ${m[2]} steps done)` : ""}`;
+  }
+  if (e.stage === "added to app") {
+    const n = d.match(/(\d+) procedure/)?.[1] ?? "?";
+    return ja ? `アプリに追加（手続き${n}件）` : `Added to the app (${n} procedure${n === "1" ? "" : "s"})`;
+  }
+  if (e.stage === "app ready") return ja ? "アプリが公開されました" : "The app is live";
+  if (e.stage === "start city app") {
+    if (e.status === "started") return ja ? "自治体アプリを起動中…" : "Starting the city app…";
+    return e.status === "passed" ? (ja ? "自治体アプリが起動しました" : "The city app is running") : (ja ? `自治体アプリを起動できません: ${d}` : `Couldn't start the city app: ${d}`);
+  }
+  // Hook for the site explorer's progress events: detail is JSON {kind: "visit"|"found"|"skip", url, title?, reason?}.
+  if (e.stage === "explore") {
+    let p = {};
+    try { p = JSON.parse(d); } catch {}
+    const what = p.title || p.url || "";
+    if (p.kind === "found") return ja ? `手続きを発見: ${what}` : `Found a procedure: ${what}`;
+    if (p.kind === "skip") return ja ? `手続きではないページ: ${what}${p.reason ? `（${p.reason}）` : ""}` : `Not a procedure: ${what}${p.reason ? ` (${p.reason})` : ""}`;
+    return ja ? `閲覧中: ${what}` : `Reading: ${what}`;
+  }
+  if (e.status === "started") {
+    if (/^Auto-fixing/.test(d)) {
+      return d.replace(/^Auto-fixing \(one more try before skipping\):/, ja ? "自動修正（スキップ前にもう一度）:" : "Auto-fixing (one more try before skipping):")
+        .replace(/^Auto-fixing:/, ja ? "自動修正:" : "Auto-fixing:");
+    }
+    if (/rejected/i.test(d)) {
+      const reason = d.replace(/^.*?rejected[^:]*:\s*/i, "").replace(/^Error:\s*/, "").split(" / ")[0];
+      return ja ? `スキーマを差し戻して再試行: ${reason}` : `Schema rejected, retrying: ${reason}`;
+    }
+    const doing = {
+      discover: ["Reading the official page…", "公式ページを読み取り中…"], author: ["Writing the tests…", "テストを作成中…"],
+      compile: ["Building the schema…", "スキーマを構築中…"], assemble: ["Building the app…", "アプリを生成中…"],
+      gate: ["Testing the app like a resident…", "住民の立場でアプリを検査中…"], repair: ["Fixing what the tests caught…", "検査結果から修復中…"],
+    }[key];
+    return doing ? doing[ja ? 1 : 0] : (d || e.stage);
+  }
+  const sk = skipped(d);
+  if (sk) return ja ? `スキップ: ${sk.reason}${sk.suggestion ? ` · 改善案: ${sk.suggestion}` : ""}` : `Skipped: ${sk.reason}${sk.suggestion ? ` · could improve with: ${sk.suggestion}` : ""}`;
+  const fixes = autoFixesIn(d);
+  const base = (e.status === "failed" ? fullText(d, lang, "failed") : friendly(key, d, lang, e.status)) || d || e.stage;
+  return fixes.length ? `${base.replace(/\s*·\s*auto-fixed.*$/i, "")} · ${ja ? "自動修正" : "auto-fixed"}: ${fixes.join("; ")}` : base;
 }
 
 function friendly(key, detail, lang, status) {
@@ -356,11 +442,21 @@ function App() {
   const [form, setForm] = useState({});
   const [editMsg, setEditMsg] = useState("");
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
+  // Map or live app in the canvas; the activity drawer opens over the bottom of either.
+  const [view, setView] = useState("map");
+  const [actOpen, setActOpen] = useState(false);
+  const actRef = useRef(null);
+  const [serving, setServing] = useState(false);
+  const [frameKey, setFrameKey] = useState(0);
   const flow = useRef(null);
   const flowBox = useRef(null);
   const boxSize = () => ({ width: flowBox.current?.clientWidth || 900, height: flowBox.current?.clientHeight || 560 });
 
   useEffect(() => { try { localStorage.setItem("factory-lang", lang); } catch {} document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => {
+    const list = actRef.current;
+    if (list && list.scrollTop < 48) list.scrollTop = 0; // follow the newest event unless the reader scrolled down
+  });
   useEffect(() => {
     if (theme === "light") document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
     try { localStorage.setItem("factory-theme", theme); } catch {}
@@ -371,11 +467,23 @@ function App() {
   const run = runDir ? state.runs.find((r) => r.dir === runDir)
     : follow ? state.runs.find((r) => r.city === follow.city && Date.parse(r.events[0]?.at ?? "") >= follow.since - 5_000)
     : undefined;
-  const liveDirs = new Set(state.cities.filter((c) => c.building)
-    .map((c) => state.runs.find((r) => r.city === c.city)?.dir).filter(Boolean));
+  // Live: the console is running a build for the city, or (for builds started from the CLI) the run's last event
+  // is under a minute old and it hasn't finished.
+  const liveDirs = new Set([
+    ...state.cities.filter((c) => c.building).map((c) => state.runs.find((r) => r.city === c.city)?.dir),
+    ...state.runs.filter((r) => !r.events.some((e) => e.stage === "run" && e.status !== "started")
+      && Date.now() - Date.parse(r.events.at(-1)?.at ?? 0) < 60_000).map((r) => r.dir),
+  ].filter(Boolean));
   const summary = useMemo(() => run ? summarize(run.events, liveDirs.has(run.dir)) : null, [run, liveDirs.has(run?.dir)]);
   const typical = useMemo(() => typicalDurations(state.runs), [state.runs]);
   const cityInfo = state.cities.find((c) => c.city === summary?.city);
+  // Title order everywhere: compiled title → catalog entry → title saved when the run started → humanised slug.
+  const titleFor = (id) => {
+    if (!id) return "";
+    if (!id.includes("/")) return state.cities.find((c) => c.city === id)?.name?.[lang] ?? humanise(id);
+    return cityInfo?.procedures.find((p) => p.id === id)?.title?.[lang]
+      ?? entries.find((e) => e.proc === id.split("/")[1])?.title ?? state.titles?.[id] ?? humanise(id.split("/")[1]);
+  };
   const runProcs = (cityInfo?.procedures ?? []).filter((p) => summary?.procedures.includes(p.id));
   const keysFor = (s) => ["discover", "author", "compile", ...(s.gates ? ["gate", "repair"] : [])];
 
@@ -398,8 +506,7 @@ function App() {
 
   useEffect(() => {
     if (!summary) { setGraph({ nodes: [], edges: [] }); return; }
-    const titleOf = (id) => cityInfo?.procedures.find((p) => p.id === id)?.title?.[lang]
-      ?? entries.find((e) => e.proc === id.split("/")[1])?.title ?? id.split("/")[1];
+    const titleOf = titleFor;
     const ev = (id, key) => summary.state.get(`${id}|${key}`);
     const runOver = !!summary.end;
     const status = (id, key) => ev(id, key)?.status ?? (runOver ? "skipped" : "waiting");
@@ -418,7 +525,7 @@ function App() {
     const add = (id, data) => nodes.push({ id, type: "card", data: { lang, selected: selected === id, ...data }, position: { x: 0, y: 0 } });
     const link = (a, b) => edges.push({ id: `${a}->${b}`, source: a, target: b, type: "smoothstep" });
     const appData = {
-      icon: "app", kicker: t.stages.app[0], title: cityInfo?.name?.[lang] ?? summary.city, app: cityInfo?.app, logo: cityInfo?.logo,
+      icon: "app", kicker: t.stages.app[0], title: titleFor(summary.city), app: cityInfo?.app, logo: cityInfo?.logo,
       accent: cityInfo?.colors?.primary, detail: status(summary.city, "assemble") === "passed" ? `${t.open} ↗` : t.stages.app[1],
       autofix: (cityInfo?.auto_fixes?.length ?? 0) > 0,
       status: status(summary.city, "assemble") === "passed" ? "passed" : runOver ? "skipped" : "started",
@@ -435,12 +542,14 @@ function App() {
         const testingAfterApp = status(id, "gate") === "started" && status(summary.city, "assemble") === "passed";
         add(id, { icon: "proc", kicker: t.procedure, title: titleOf(id), status: overall, focusable: id, note: testingAfterApp,
           autofix: keysFor(summary).some((k) => autoFixesIn(ev(id, k)?.detail).length > 0),
-          detail: testingAfterApp ? t.testingBg : latest ? friendly(latest, ev(id, latest).detail, lang, ev(id, latest).status) : t.stages.discover[0] });
+          detail: testingAfterApp ? t.testingBg : latest ? friendly(latest, ev(id, latest).detail, lang, ev(id, latest).status) : t.stages.discover[0],
+          full: latest ? fullText(ev(id, latest).detail, lang, ev(id, latest).status) : "" });
         link(id, "assemble");
       }
       add("assemble", { icon: "assemble", kicker: "", title: t.stages.assemble[0], stage: "assemble", owner: summary.city, status: status(summary.city, "assemble"),
         detail: friendly("assemble", ev(summary.city, "assemble")?.detail, lang, status(summary.city, "assemble")) || t.stages.assemble[1],
-        raw: ev(summary.city, "assemble")?.detail });
+        raw: ev(summary.city, "assemble")?.detail,
+        full: fullText(ev(summary.city, "assemble")?.detail, lang, status(summary.city, "assemble")) });
       add("app", appData);
       link("assemble", "app");
     } else {
@@ -458,7 +567,7 @@ function App() {
           note: key === "gate" && e?.status === "started" && status(summary.city, "assemble") === "passed",
           autofix: autoFixesIn(e?.detail).length > 0,
           progress: e?.status === "started" && e?.detail ? friendly(key, e.detail, lang, "failed") : "",
-          status: status(owner, key), stage: key, owner, raw: e?.detail,
+          status: status(owner, key), stage: key, owner, raw: e?.detail, full: fullText(e?.detail, lang, e?.status),
           time: timeFor(owner, key) });
         ids.push(nodeId);
       });
@@ -473,7 +582,7 @@ function App() {
     }
     if (focus) setGraph({ nodes: layoutSteps(nodes, boxSize()), edges });
     else layoutCity(nodes, edges, boxSize()).then((laid) => setGraph({ nodes: laid, edges }));
-  }, [summary, focus, lang, selected, cityInfo, entries]);
+  }, [summary, focus, lang, selected, cityInfo, entries, state.titles]);
 
   // Fit the map to the canvas whenever its layout changes or the window resizes.
   // React Flow fits on mount once the cards are measured, so a new layout remounts the map.
@@ -529,9 +638,33 @@ function App() {
   // One build per city at a time (the server enforces it); other cities can build in parallel.
   const building = state.cities.some((c) => c.city === city && c.building);
   const runStatus = (r) => summarize(r.events, liveDirs.has(r.dir)).end?.status ?? "started";
+  const fmtSec = (iso) => { try { return new Date(iso).toLocaleTimeString(lang === "ja" ? "ja-JP" : "en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); } catch { return ""; } };
   const fmt = (iso) => { try { return new Date(iso).toLocaleTimeString(lang === "ja" ? "ja-JP" : "en-US", { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
-  const cityLabel = cityInfo?.name?.[lang] ?? summary?.city;
-  const focusTitle = focus && (cityInfo?.procedures.find((p) => p.id === focus)?.title?.[lang] ?? entries.find((e) => e.proc === focus.split("/")[1])?.title ?? focus);
+  const cityLabel = summary ? titleFor(summary.city) : "";
+  // Everything the factory did in this run, newest first, in plain words.
+  const activity = useMemo(() => run ? [...run.events].reverse() : [], [run]);
+  const appUrl = loopbackApp(cityInfo?.app);
+  // The app is (re)built each time a procedure lands; the preview reloads after each of those moments.
+  const growth = run ? run.events.filter((e) => e.stage === "added to app" || e.stage === "app ready").length : 0;
+  const procsSoFar = (() => {
+    const added = run ? [...run.events].reverse().find((e) => e.stage === "added to app")?.detail?.match(/(\d+) procedure/)?.[1] : undefined;
+    return added ? Number(added) : runProcs.length;
+  })();
+  useEffect(() => {
+    if (view !== "live" || !summary?.city || !appUrl) { setServing(false); return; }
+    let stop = false;
+    const check = () => fetch(`/api/app-status?city=${encodeURIComponent(summary.city)}`).then((r) => r.json())
+      .then((b) => { if (!stop) setServing(!!b.serving); }).catch(() => { if (!stop) setServing(false); });
+    check();
+    const id = setInterval(check, 2500);
+    return () => { stop = true; clearInterval(id); };
+  }, [view, summary?.city, appUrl?.href]);
+  useEffect(() => {
+    // Debounced: several procedures can land within a second; reload once after they settle.
+    const id = setTimeout(() => setFrameKey((k) => k + 1), 900);
+    return () => clearTimeout(id);
+  }, [growth, serving]);
+  const focusTitle = focus && titleFor(focus);
   const specFor = (n) => n && (n.data.stage === "compile" ? n.data.owner : n.data.focusable);
   // What the selected card is about: a procedure (its card or one of its steps) or the city app.
   const selProc = sel && (sel.data.focusable ?? (typeof sel.data.owner === "string" && sel.data.owner.includes("/") ? sel.data.owner : undefined));
@@ -624,7 +757,7 @@ function App() {
     </details>
     ${state.runs.length > 0 && html`<details className="earlier"><summary>${t.earlier(state.runs.length)}</summary>
     <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null); }}>
-      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? r.city}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
+      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? humanise(r.city)}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
   </aside>
   <main id="stage">
     ${testsId ? html`<${TestsView} id=${testsId} lang=${lang} onBack=${() => setTestsId(null)} />`
@@ -639,9 +772,21 @@ function App() {
             ? html`<button className="score-link" title=${t.tests} onClick=${() => { setSchemaId(null); setTestsId(headline.visibleTarget); }}>${score(t.visible, headline.visible)}</button>`
             : score(t.visible, headline.visible)}${score(t.hidden, headline.hidden)}</div>
         </div>
-        ${headline.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
+        <div className="ctx-actions">
+          <div className="seg" role="tablist" aria-label=${t.viewMap}>
+            <button role="tab" aria-selected=${view === "map"} className=${view === "map" ? "cur" : ""} onClick=${() => setView("map")}>${t.viewMap}</button>
+            <button role="tab" aria-selected=${view === "live"} className=${view === "live" ? "cur" : ""} onClick=${() => setView("live")}>${t.viewLive}</button>
+          </div>
+          ${headline.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
+        </div>
       </div>
-      <div className="flow" ref=${flowBox}>
+      ${view === "live" ? html`<div className="flow live">
+        ${!appUrl ? html`<div className="live-wait"><p>${t.liveNoApp}</p></div>`
+          : serving ? html`<iframe key=${frameKey} className="live-frame" title=${t.viewLive} src=${`${appUrl.origin}/?lang=${lang}`}
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>`
+          : html`<div className="live-wait"><div className="skel"><i></i><i></i><i></i><i></i></div><p>${t.liveWaiting}</p></div>`}
+        ${appUrl && html`<div className="live-badge" role="status">${!summary.end && html`<span className="dot started"></span>`}${t.liveSoFar(procsSoFar, !!summary.end)}</div>`}
+      </div>` : html`<div className="flow" ref=${flowBox}>
         <${ReactFlow} key=${layoutKey} nodes=${graph.nodes} edges=${graph.edges} nodeTypes=${nodeTypes} onInit=${(inst) => { flow.current = inst; }}
           fitView fitViewOptions=${{ padding: 0.14, maxZoom: 1.1 }}
           minZoom=${0.2} maxZoom=${1.6} nodesDraggable=${false} nodesConnectable=${false} zoomOnDoubleClick=${false} proOptions=${{ hideAttribution: true }}
@@ -649,6 +794,18 @@ function App() {
           onNodeDoubleClick=${(_, n) => { if (n.data.focusable) { setFocus(n.data.focusable); setSelected(null); } else if (n.data.app) window.open(n.data.app, "_blank"); }}>
           <${Controls} showInteractive=${false} position="bottom-right" />
         </${ReactFlow}>
+      </div>`}
+      <div className=${`activity ${actOpen ? "open" : ""}`}>
+        <button className="act-toggle" aria-expanded=${actOpen} onClick=${() => setActOpen(!actOpen)}>
+          ${!summary.end && html`<span className="dot started"></span>`}${t.activity(activity.length)}<span className="chev">${actOpen ? "▾" : "▴"}</span></button>
+        ${actOpen && html`<ol className="act-list" ref=${actRef}>${activity.length ? activity.map((e, i) => {
+          const st = e.status === "failed" && /^Skipped/.test(e.detail ?? "") ? "held" : e.status;
+          return html`<li key=${i} className=${`act ${st}`}>
+            <span className="when">${fmtSec(e.at)}</span>
+            <span className=${`mark ${st}`} aria-hidden="true">${st === "passed" ? "✓" : st === "failed" ? "✕" : st === "held" ? "↪" : st === "started" ? "•" : "·"}</span>
+            <span className="who">${titleFor(e.id)}</span>
+            <span className="what">${activityLine(e, lang)}</span></li>`; })
+          : html`<li className="act"><span className="what">${t.noActivity}</span></li>`}</ol>`}
       </div>` : html`<div className="empty"><div><b>${t.emptyTitle}</b>${t.empty}</div></div>`}
   </main>
   <aside className="panel right glass inspect">
@@ -658,7 +815,7 @@ function App() {
         <h3>${sel.data.title}</h3>
         <span className=${`pill ${sel.data.status}`}>${t.status[sel.data.status]}</span>
         ${sel.data.stage && html`<div className="sec"><span>${t.whatStep}</span><p>${t.stages[sel.data.stage][1]}</p></div>`}
-        ${sel.data.detail && html`<div className="sec"><span>${t.result}</span><p>${sel.data.detail}</p></div>`}
+        ${(sel.data.full || sel.data.detail) && html`<div className="sec"><span>${t.result}</span><p className="wrap">${sel.data.full || sel.data.detail}</p></div>`}
         ${sel.data.raw && sel.data.raw !== sel.data.detail && html`<details className="more"><summary>${t.technical}</summary><div className="tech">${sel.data.raw}</div></details>`}
         ${selFixes.length > 0 && html`<div className="sec"><span>${t.fixes}</span><ul className="fixes">${selFixes.map((f, i) => html`<li key=${i}>${f}</li>`)}</ul></div>`}
         ${selSkip?.suggestion && html`<div className="sec"><span>${t.suggest}</span><p>${selSkip.suggestion}</p></div>`}
@@ -668,9 +825,9 @@ function App() {
           ${(() => { const id = sel.data.stage === "gate" ? sel.data.owner : sel.data.focusable;
             return id && cityInfo?.procedures.some((p) => p.id === id && p.g2_visible) && html`<button className="btn" onClick=${() => { setSchemaId(null); setTestsId(id); }}>${t.tests}</button>`; })()}
           ${sel.data.app && html`<a className="btn soft" href=${sel.data.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
-          ${["failed", "held", "stopped"].includes(sel.data.status) && (selProc || selCity) && html`<button className="btn" onClick=${retry} disabled=${building}>${t.retry}</button>`}
-          ${selCity && summary && html`<button className="btn" onClick=${() => { setEditing(editing === "identity" ? null : "identity"); setForm({ en: cityInfo?.name?.en ?? "", ja: cityInfo?.name?.ja ?? "", logoUrl: "" }); setEditMsg(""); }}>${t.editIdentity}</button>`}
-          ${selProc && html`<button className="btn" onClick=${() => { setEditing(editing === "source" ? null : "source"); setForm({ kind: "url", url: "", text: "" }); setEditMsg(""); }}>${t.addSource}</button>`}
+          ${["failed", "held", "stopped"].includes(sel.data.status) && (selProc || selCity) && html`<button className="btn secondary" onClick=${retry} disabled=${building}>${t.retry}</button>`}
+          ${selCity && summary && html`<button className="btn secondary" onClick=${() => { setEditing(editing === "identity" ? null : "identity"); setForm({ en: cityInfo?.name?.en ?? "", ja: cityInfo?.name?.ja ?? "", logoUrl: "" }); setEditMsg(""); }}>${t.editIdentity}</button>`}
+          ${selProc && html`<button className="btn secondary" onClick=${() => { setEditing(editing === "source" ? null : "source"); setForm({ kind: "url", url: "", text: "" }); setEditMsg(""); }}>${t.addSource}</button>`}
         </div>
         ${editing === "identity" && selCity && html`<div className="editform">
           <p className="hint">${t.optional}</p>

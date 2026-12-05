@@ -278,3 +278,47 @@ ul.fixes li + li { margin-top: 4px; }
 .editform .field { margin: 0; }
 .editform input[type="url"], .editform textarea { width: 100%; padding: 10px 12px; border: 0; border-radius: var(--r-ctl); background: rgba(var(--ink), .06); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
 .editform .btn { align-self: flex-start; }
+
+/* ---------- live build: view toggle, live app preview, activity drawer ---------- */
+.ctx-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(var(--ink), .07); }
+.seg button { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.seg button.cur { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.seg button:focus-visible { outline: 2px solid var(--on); outline-offset: 1px; }
+.flow.live { display: grid; place-items: stretch; padding: 38px 12px 64px; }
+.live-frame { width: 100%; height: 100%; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgba(var(--ink), .12), var(--shadow-card); }
+.live-wait { display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--text-3); text-align: center; font-size: 14px; border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(var(--ink), .1); }
+.live-wait p { margin: 0; max-width: 34ch; line-height: 1.6; }
+.skel { width: min(420px, 70%); display: grid; gap: 10px; }
+.skel i { display: block; height: 14px; border-radius: 7px; background: linear-gradient(90deg, rgba(var(--ink), .06) 25%, rgba(var(--ink), .14) 50%, rgba(var(--ink), .06) 75%);
+  background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+.skel i:first-child { height: 26px; width: 60%; }
+.skel i:nth-child(3) { width: 85%; }
+.skel i:last-child { width: 45%; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.live-badge { position: absolute; left: 12px; top: 2px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+  font-size: 12.5px; color: var(--text); background: var(--elev); box-shadow: var(--shadow-float); }
+.activity { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 6; display: flex; flex-direction: column; border-radius: 14px;
+  background: var(--elev); box-shadow: var(--shadow-float); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); max-height: 44%; }
+.act-toggle { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border: 0; background: transparent; color: var(--text); font: inherit;
+  font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; }
+.act-toggle .chev { margin-left: auto; color: var(--text-3); }
+.act-list { list-style: none; margin: 0; padding: 0 6px 8px; overflow: auto; min-height: 0; }
+.act { display: grid; grid-template-columns: 68px 16px minmax(90px, 200px) 1fr; gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.act:hover { background: rgba(var(--ink), .05); }
+.act .when { color: var(--text-3); font-variant-numeric: tabular-nums; font-size: 12px; }
+.act .who { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act .what { color: var(--text); overflow-wrap: anywhere; }
+.mark { font-weight: 700; text-align: center; color: var(--text-3); }
+.mark.passed { color: var(--ok, #3fb67b); } .mark.failed { color: var(--bad, #e5534b); } .mark.started { color: var(--run, #5b8def); }
+.dot.started { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--run, #5b8def); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+/* Secondary actions are real buttons: outlined, clearly clickable. */
+.btn.secondary { background: rgba(var(--ink), .06); color: var(--text); box-shadow: inset 0 0 0 1px rgba(var(--ink), .16); }
+.btn.secondary:hover { background: rgba(var(--ink), .11); }
+/* Details show full messages: wrap, never cut mid-sentence (cards keep their 2-line clamp). */
+.inspect .sec p.wrap { white-space: normal; overflow-wrap: anywhere; display: block; -webkit-line-clamp: unset; overflow: visible; }
+@media (prefers-reduced-motion: reduce) { .skel i, .dot.started { animation: none; } }
+@media (max-width: 1100px) { .activity { position: relative; left: 0; right: 0; bottom: 0; margin: 12px; } .act { grid-template-columns: 60px 14px 1fr; } .act .who { display: none; } }
+#stage .flow { bottom: 60px; }
