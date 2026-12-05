@@ -10,6 +10,7 @@ import { gate } from "./gate.ts";
 import { authorHoldouts } from "./holdout-author.ts";
 import { runPublicJourney } from "./journey.ts";
 import { repair } from "./repair.ts";
+import { cachedProcedures, checkForUpdates, publishUpdate, stageUpdate } from "./maintain.ts";
 import { anthropicCompiler, anthropicHoldoutAuthor } from "./model.ts";
 import { discover } from "./sources.ts";
 import { repoRoot } from "./storage.ts";
@@ -62,8 +63,11 @@ async function main() {
     const value = extra[0];
     const input = source === "--url" ? { kind: "url" as const, url: value }
       : source === "--note" ? { kind: "note" as const, text: value }
-      : source === "--pdf" ? { kind: "pdf" as const, bytes: readFileSync(value) } : undefined;
-    if (!input) throw new Error("Use --url <official-url>, --note <text> or --pdf <file>");
+      : source === "--pdf" ? { kind: "pdf" as const, bytes: readFileSync(value) }
+      : source === "--image" && /\.(png|jpe?g)$/i.test(value)
+        ? { kind: "image" as const, bytes: readFileSync(value), ext: value.split(".").pop()!.toLowerCase() as "png" | "jpg" | "jpeg" }
+      : undefined;
+    if (!input) throw new Error("Use --url <official-url>, --note <text>, --pdf <file> or --image <file.png|jpg>");
     const { file, provided_by } = await amendSources(repoRoot, id, input);
     console.log(`Added ${provided_by} evidence / 資料を追加: ${file}. Rebuild with: build ${city} ${proc}=<its url> (or compile ${city} ${proc})`);
     return;
@@ -106,6 +110,31 @@ async function main() {
     if (failed) process.exitCode = 1;
     return;
   }
+  if (command === "check-updates" && city && !source) {
+    const ids = proc ? [requestId.parse(`${city}/${proc}`)] : cachedProcedures(repoRoot, slug.parse(city));
+    for (const id of ids) {
+      const results = await checkForUpdates(repoRoot, id);
+      const changed = results.filter((r) => r.status !== "unchanged");
+      console.log(`${id}: ${changed.length ? `${changed.length} changed / 変更あり` : "up to date / 最新"}`);
+      for (const r of changed) {
+        console.log(`  ${r.status} ${r.name} (${r.url})`);
+        for (const line of r.textDiff?.removed ?? []) console.log(`    - ${line}`);
+        for (const line of r.textDiff?.added ?? []) console.log(`    + ${line}`);
+      }
+    }
+    return;
+  }
+  if (command === "stage-update" && city && proc && !source) {
+    const update = await stageUpdate(repoRoot, requestId.parse(`${city}/${proc}`), anthropicCompiler());
+    console.log(`Staged / ステージ済み: v${update.live_version} → v${update.staged_version} · G1 ${update.g1_citations.verbatim}/${update.g1_citations.checked}`);
+    for (const line of update.schema_diff) console.log(`  ${line.en} / ${line.ja}`);
+    return;
+  }
+  if (command === "publish" && city && proc && !source) {
+    const result = publishUpdate(repoRoot, requestId.parse(`${city}/${proc}`));
+    console.log(`Published / 公開: v${result.from_version} → v${result.to_version} (effective ${result.effective_from}); app reassembled (${result.pages} page(s)). Run gate to score hidden tests.`);
+    return;
+  }
   if (command === "repair" && city && proc && !source) {
     const id = requestId.parse(`${city}/${proc}`);
     const result = await repair(repoRoot, id, anthropicCompiler(), () => gate(repoRoot, id, false));
@@ -130,7 +159,10 @@ async function main() {
   npm run factory -- assemble <city>
   npm run factory -- gate <city> <proc> [--citations-only]
   npm run factory -- repair <city> <proc>
-  npm run factory -- amend <city> <proc> (--url <official-url> | --note <text> | --pdf <file>)
+  npm run factory -- check-updates <city> [proc]
+  npm run factory -- stage-update <city> <proc>
+  npm run factory -- publish <city> <proc>
+  npm run factory -- amend <city> <proc> (--url <official-url> | --note <text> | --pdf <file> | --image <file>)
   npm run factory -- issues <city>
   npm run factory -- console
   npm run factory -- catalog <city> <official-index-url>
