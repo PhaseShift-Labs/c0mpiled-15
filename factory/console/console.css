@@ -423,3 +423,7 @@ ul.fixes li + li { margin-top: 4px; }
 .welcome.no-img::after { display: none; }
 .welcome.no-img .welcome-body { color: var(--text-1, inherit); }
 .welcome.no-img p, .welcome.no-img .welcome-explore, .welcome.no-img .credit { color: var(--text-2); }
+
+/* Test cards: long app answers wrap inside their bubble instead of running off the right edge. */
+.tcase .row { display: flex; min-width: 0; }
+.tcase .bubble { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
