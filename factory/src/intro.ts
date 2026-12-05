@@ -56,12 +56,12 @@ export async function cityIntro(root: string, city: string, lang: "en" | "ja", f
     })();
     if (!found || found.extract.length < 40) return undefined;
     const original = found.originalimage ?? found.thumbnail;
-    // Ask Wikimedia for a 1600 px rendition of large photos (…/commons/a/ab/F.jpg → …/commons/thumb/a/ab/F.jpg/1600px-F.jpg).
-    const image = original && original.width > 1600 && /\/wikipedia\/(commons|[a-z]+)\/[0-9a-f]\/[0-9a-f]{2}\/[^/]+$/.test(original.source)
-      && !/\.svg$/i.test(original.source)
-      ? { source: original.source.replace(/\/wikipedia\/([^/]+)\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+)$/, "/wikipedia/$1/thumb/$2/$3/$4/1600px-$4"),
-          width: 1600, height: Math.round(original.height * 1600 / original.width) }
-      : original;
+    // A fixed-width rendition through Wikimedia's FilePath service (always valid, unlike rewritten thumb paths).
+    const file = original?.source.split("?")[0].split("/").pop()?.replace(/^\d+px-/, "");
+    const image = original && file
+      ? { source: `https://commons.wikimedia.org/wiki/Special:FilePath/${file}?width=1600`, width: 1600,
+          height: Math.round(original.height * 1600 / original.width) }
+      : undefined;
     // Keep it short: the first two or three sentences.
     // Tidy gaps left where Wikipedia drops pronunciation guides ("Shibuya  is", " ,").
     const extract = found.extract.replace(/\s+/g, " ").replace(/ ([,.、。])/g, "$1").replace(/\(\s*\)/g, "");
