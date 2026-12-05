@@ -72,4 +72,5 @@ c0mpiled 優勝チームは、**ホールドアウトでの数値**、**日本�
 ## 決定ログ
 | 時刻 (JST) | 決定 | 担当 |
 |---|---|---|
-| | | |
+| 14:40 | **案 A: City Hall AI Factory、エンジン優先。** パネル + Claude によるアンケート: https://claude.ai/artifact/UwdfsR36wHsdmaMagoZc2j | Valli + Yuki |
+| 14:40 | 契約 = `RequestType`（docs/SPEC.md）。昨日の `CityBundle` を置き換え | Claude（要確認） |
