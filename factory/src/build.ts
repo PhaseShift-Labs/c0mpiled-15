@@ -44,6 +44,8 @@ export async function build(root: string, city: string, procedures: { proc: stri
   fetcher?: typeof fetch;
   /** Strict order: write and freeze both test sets before compiling the schema (default: both start at once). */
   testsFirst?: boolean;
+  // Start the city's app as soon as the first procedure is in it, so the console can show it growing live.
+  preview?: boolean;
   /** Procedures built at once (default FACTORY_BUILD_CONCURRENCY or 8). */
   concurrency?: number;
   /** The city app the gates test; started if nothing answers there. Default FACTORY_APP_URL or :3000. */
@@ -77,6 +79,14 @@ export async function build(root: string, city: string, procedures: { proc: stri
   };
   const compiled: string[] = [];
   let assembling: Promise<void> = Promise.resolve();
+  const appUrl = deps.appUrl ?? process.env.FACTORY_APP_URL ?? "http://127.0.0.1:3000";
+  const preview = deps.preview ?? process.env.FACTORY_PREVIEW === "1";
+  // Started once, in the background, after the first procedure joins the app; never blocks or fails the build.
+  let previewStarted: Promise<void> | undefined;
+  const startPreview = () => previewStarted ??= ensureCityApp(root, city, appUrl, { keep: true, runDir })
+    .then(() => emit({ id: city, stage: "app ready", status: "passed", detail: appUrl }))
+    .catch((error) => emit({ id: city, stage: "app preview", status: "failed",
+      detail: (error instanceof Error ? error.message.split("\n")[0] : String(error)).slice(0, 200) }));
   // Procedures are independent until assembly, so build several at once; each writes only its own files.
   const buildOne = async ({ proc, url }: { proc: string; url: string }) => {
     const id = requestId.parse(`${city}/${proc}`);
@@ -149,6 +159,7 @@ export async function build(root: string, city: string, procedures: { proc: stri
         try {
           const { pages } = assemble(root, city);
           emit({ id, stage: "added to app", status: "passed", detail: `${pages} procedure${pages === 1 ? "" : "s"} in the app` });
+          if (preview) void startPreview();
         } catch (error) {
           log(`  live assembly deferred: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
         }
@@ -167,7 +178,6 @@ export async function build(root: string, city: string, procedures: { proc: stri
       const { pages, city: manifest } = assemble(root, city);
       return `${pages} page(s), ${manifest}`;
     });
-  const appUrl = deps.appUrl ?? process.env.FACTORY_APP_URL ?? "http://127.0.0.1:3000";
   // The gate reads FACTORY_APP_URL; point it at the same app this build starts or reuses.
   process.env.FACTORY_APP_URL = appUrl;
   if (assembled && deps.runGates && compiled.length) {
@@ -201,6 +211,8 @@ export async function build(root: string, city: string, procedures: { proc: stri
   }
   // Without gates nothing is scored; say so rather than ending green.
   if (!deps.runGates) for (const id of compiled) step(id, "gate", false, "not scored (--no-gate)");
+  // Let a preview that is still starting finish announcing itself (bounded by ensureCityApp's own timeout).
+  if (previewStarted) await previewStarted;
   const ok = steps.every((s) => s.ok);
   emit({ id: city, stage: "run", status: ok ? "passed" : "failed", detail: `${steps.filter((s) => s.ok).length}/${steps.length} steps` });
   writeJson(root, `${runDir}/build.json`, { run: started, city, steps });

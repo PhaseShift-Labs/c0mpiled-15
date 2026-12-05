@@ -21,6 +21,15 @@ const defaultApps: Record<string, string> = {
   boston: "http://127.0.0.1:3201", shibuya: "http://127.0.0.1:3202", shinjuku: "http://127.0.0.1:3203",
 };
 
+/** Each city gets its own loopback port for its live app: configured ones first, else a stable port per city. */
+function appUrlFor(city: string): string {
+  const configured = appUrls()[city];
+  if (configured) return configured;
+  let hash = 0;
+  for (const c of city) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  return `http://127.0.0.1:${3500 + (hash % 400)}`;
+}
+
 function appUrls(): Record<string, string> {
   try {
     return { ...defaultApps, ...JSON.parse(process.env.FACTORY_CITY_URLS || "{}") };
@@ -112,7 +121,7 @@ export function startConsole(root: string, port = 3300) {
     return dirs.filter((city) => slug.safeParse(city).success).map((city) => {
       const theme = runtime.getTheme(city);
       return {
-        city, name: theme?.city ?? null, colors: theme?.colors ?? null, app: urls[city] ?? null,
+        city, name: theme?.city ?? null, colors: theme?.colors ?? null, app: urls[city] ?? appUrlFor(city),
         // What discovery worked around (shown as "Auto-fixed"), and whether a person set the name.
         auto_fixes: theme?.auto_fixes ?? [], name_source: theme?.name_source ?? null,
         logo: theme?.logo && existsSync(repoPath(root, theme.logo)) ? `/api/logo?city=${city}` : null,
@@ -158,7 +167,8 @@ export function startConsole(root: string, port = 3300) {
 
   /** Start `factory <args>` for a city (argv array, never a shell), one at a time per city, with its log kept. */
   function spawnFactory(city: string, args: string[]) {
-    const env = { ...process.env, FACTORY_APP_URL: appUrls()[city] ?? process.env.FACTORY_APP_URL };
+    // FACTORY_PREVIEW: the build starts the city app as soon as the first procedure is in it, for the live view.
+    const env = { ...process.env, FACTORY_APP_URL: appUrlFor(city), FACTORY_PREVIEW: "1" };
     const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     running.set(city, child);
     const lines: string[] = [];
@@ -221,7 +231,7 @@ export function startConsole(root: string, port = 3300) {
       if (req.method === "GET" && url.pathname === "/api/app-status") {
         // Is this city's app answering yet? Only the loopback URLs the console already knows are ever probed.
         const city = slug.parse(url.searchParams.get("city"));
-        const target = appUrls()[city];
+        const target = appUrlFor(city);
         let serving = false;
         try {
           const app = new URL(target ?? "");
