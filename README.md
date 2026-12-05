@@ -3,7 +3,7 @@
 # CityAgent Factory
 
 **A software factory that turns a city's official website into a resident AI app, and keeps it up to date.**
-Built at SanFransokyo #3 (c0mpiled-15) for YC's Request for Startups: **AI for Local Governments**.
+**AI for city hall.** Built at SanFransokyo #3 (c0mpiled-15) for YC's Request for Startups.
 
 ![Onboarding Shibuya: the factory found the official site, read 40 pages and listed 30 procedures; staff picked 3](docs/images/shibuya-pick.png)
 

@@ -3,7 +3,7 @@
 # CityAgent Factory
 
 **自治体の公式サイトから住民向け AI アプリをつくり、更新し続けるソフトウェア工場です。**
-SanFransokyo #3（c0mpiled-15）で、YC Request for Startups の **AI for Local Governments（地方自治体向け AI）** に向けて開発しました。
+**市役所・区役所のための AI。** SanFransokyo #3（c0mpiled-15）で、YC Request for Startups に向けて開発しました。
 
 ![渋谷区のオンボーディング: 工場が公式サイトを見つけて40ページを読み、30件の手続きを一覧化。職員が3件を選択](docs/images/shibuya-pick.png)
 
