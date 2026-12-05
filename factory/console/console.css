@@ -367,7 +367,7 @@ ul.fixes li + li { margin-top: 4px; }
 .picklist, .explore-log, .act-list, .tests { scrollbar-width: thin; }
 .inspect .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .editform { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-.editform textarea, .editform input { width: 100%; box-sizing: border-box; }
+.editform textarea, .editform input:not([type="radio"]):not([type="checkbox"]) { width: 100%; box-sizing: border-box; }
 
 /* ---------- Onboarding: "Set up CityAgent for your city" ---------- */
 .brand .sub { margin-left: 12px; font-weight: 400; font-size: 13px; color: var(--text-3); }
