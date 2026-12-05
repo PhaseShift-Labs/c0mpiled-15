@@ -4,6 +4,16 @@
 
 See [Factory evidence](EVIDENCE.md) for the factory/product boundary and reproducible failure → fix → retest examples.
 
+**Clean demo run** (a fresh checkout, the factory console, then the city apps it builds):
+
+```sh
+KEY_ENV_FILE=/path/to/.env factory/scripts/demo-run.sh setup     # fresh worktree in $TMPDIR/cityagent-demo + npm ci
+KEY_ENV_FILE=/path/to/.env factory/scripts/demo-run.sh console   # http://127.0.0.1:3340 : enter a city + country, pick, Build
+KEY_ENV_FILE=/path/to/.env factory/scripts/demo-run.sh apps      # each built city's own app on :3341, :3342
+```
+
+The script loads the key only through `node --env-file` and unsets an empty `ANTHROPIC_API_KEY` in the shell first, because `--env-file` never overrides an existing variable. `APP_COMMIT` checks out `app/` from another commit; `DEMO_ROOT` and the ports can be changed.
+
 From `factory/` on Node 22.18+:
 
 ```sh

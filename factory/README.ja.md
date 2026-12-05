@@ -4,6 +4,16 @@
 
 [実証記録](EVIDENCE.ja.md) ではプロダクトとの役割分担と、失敗 → 修正 → 再検証を再現できる例を紹介します。
 
+**クリーンなデモ実行**（新しいチェックアウト、ファクトリーコンソール、そこで生成した自治体アプリの順に起動）:
+
+```sh
+KEY_ENV_FILE=/path/to/.env factory/scripts/demo-run.sh setup     # $TMPDIR/cityagent-demo に新しい作業ツリーを作成し npm ci
+KEY_ENV_FILE=/path/to/.env factory/scripts/demo-run.sh console   # http://127.0.0.1:3340 で都市名と国を入力し、手続きを選んでビルド
+KEY_ENV_FILE=/path/to/.env factory/scripts/demo-run.sh apps      # ビルドした自治体ごとのアプリを :3341、:3342 で起動
+```
+
+キーは `node --env-file` でのみ読み込みます。`--env-file` は既存の環境変数を上書きしないため、シェルに空の `ANTHROPIC_API_KEY` がある場合は先に解除します。`APP_COMMIT` で `app/` を別のコミットから取り出せます。`DEMO_ROOT` とポートも変更できます。
+
 Node 22.18 以上で `factory/` から実行します。
 
 ```sh
