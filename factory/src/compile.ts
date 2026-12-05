@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { fillableFields } from "./forms.ts";
 import { verifyCitations } from "./g1.ts";
-import type { CompilerModel } from "./model.ts";
+import { toolSchema, type CompilerModel } from "./model.ts";
 import { validateRules } from "./rules.ts";
 import { cachedSources } from "./sources.ts";
 import { missingFile, readJson, writeJson } from "./storage.ts";
@@ -84,7 +84,10 @@ Previous version:
 ${JSON.stringify(repair.previous)}` : "";
   let feedback = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const reply = await model.generate(prompt + repairNote + feedback);
+    // Forced structured output when available: the reply is always one object of the schema's shape.
+    const reply = model.generateJson
+      ? await model.generateJson(prompt + repairNote + feedback, "procedure_schema", toolSchema(requestTypeSchema))
+      : await model.generate(prompt + repairNote + feedback);
     let result;
     try {
       const json = JSON.parse(reply);

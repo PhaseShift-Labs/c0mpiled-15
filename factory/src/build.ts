@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { assemble } from "./assemble.ts";
+import { ensureCityApp } from "./city-app.ts";
 import { compile } from "./compile.ts";
 import { gate } from "./gate.ts";
 import { authorTests, testSetPath } from "./holdout-author.ts";
@@ -15,14 +16,20 @@ export type BuildStep = { id: string; stage: string; ok: boolean; detail: string
 export type BuildEvent = { at: string; id: string; stage: string; status: "started" | "passed" | "failed"; detail?: string };
 
 /**
- * One factory run for a city: for each official procedure page, discover, then author the test sets and compile the
- * schema with G1 at the same time (the author reads only the sources, never the schema, so neither can shape the other). Then assemble the city's app and, when an app is running,
+ * One factory run for a city, as dataflow: for each official procedure page, discover; then author both test sets
+ * (from the sources only) and compile the schema with G1 at the same time (testsFirst: one after the other). Then assemble the city's app and, when an app is running,
  * gate each procedure and attempt one repair. A procedure that fails a stage is reported and skipped, not hidden.
  */
 export async function build(root: string, city: string, procedures: { proc: string; url: string }[], deps: {
   compiler: () => CompilerModel; author: () => CompilerModel;
   translate?: (name: string, to: "en" | "ja") => Promise<string>; runGates: boolean; log?: (message: string) => void;
   fetcher?: typeof fetch;
+  /** Strict order: write and freeze both test sets before compiling the schema (default: both start at once). */
+  testsFirst?: boolean;
+  /** Procedures built at once (default FACTORY_BUILD_CONCURRENCY or 8). */
+  concurrency?: number;
+  /** The city app the gates test; started if nothing answers there. Default FACTORY_APP_URL or :3000. */
+  appUrl?: string;
 }): Promise<BuildStep[]> {
   slug.parse(city);
   const log = deps.log ?? console.log;
@@ -51,7 +58,7 @@ export async function build(root: string, city: string, procedures: { proc: stri
     }
   };
   const compiled: string[] = [];
-  // Procedures are independent until assembly, so build up to three at once; each writes only its own files.
+  // Procedures are independent until assembly, so build several at once; each writes only its own files.
   const buildOne = async ({ proc, url }: { proc: string; url: string }) => {
     const id = requestId.parse(`${city}/${proc}`);
     // Reuse an existing snapshot: rediscovering would drop reference PDFs configured when it was first cached.
@@ -63,30 +70,34 @@ export async function build(root: string, city: string, procedures: { proc: stri
     })) return;
     // The suite is frozen once written; never regenerate it.
     // Both test sets are frozen once written; never regenerate them. Their author reads only the sources, never the schema.
-    // Tests and schema are independent: the test author reads only the official sources and never the schema,
-    // so both run at the same time instead of one after the other.
-    const [, schemaOk] = await Promise.all([
-      attempt(id, "author tests", async () => {
-        // The two sets are independent model calls; write them at the same time.
-        const counts = await Promise.all((["visible", "hidden"] as const).map(async (set) => {
-          const kept = existsSync(repoPath(root, testSetPath(id, set)));
-          return `${set} ${kept ? "kept" : await authorTests(root, id, deps.author(), set)}`;
-        }));
-        return `test sets frozen: ${counts.join(" · ")}`;
-      }),
-      attempt(id, "compile + G1", async () => {
-        const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => {
-          log(`  ${message.split("\n")[0]}`);
-          // Show the retry on the card while the step is still running.
-          emit({ id, stage: "compile + G1", status: "started", detail: message.split("\n")[0].slice(0, 200) });
-        });
-        return `${verbatim}/${checked} citations verbatim`;
-      }),
-    ]);
+    const authorStep = () => attempt(id, "author tests", async () => {
+      // The two sets are independent model calls; write them at the same time.
+      const counts = await Promise.all((["visible", "hidden"] as const).map(async (set) => {
+        const kept = existsSync(repoPath(root, testSetPath(id, set)));
+        return `${set} ${kept ? "kept" : await authorTests(root, id, deps.author(), set)}`;
+      }));
+      return `test sets frozen: ${counts.join(" · ")}`;
+    });
+    const compileStep = () => attempt(id, "compile + G1", async () => {
+      const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => {
+        log(`  ${message.split("\n")[0]}`);
+        // Show the retry on the card while the step is still running.
+        emit({ id, stage: "compile + G1", status: "started", detail: message.split("\n")[0].slice(0, 200) });
+      });
+      return `${verbatim}/${checked} citations verbatim`;
+    });
+    // Dataflow: each step starts as soon as its inputs exist. Tests and schema both need only the cached sources,
+    // so they run at once; the author never sees the schema. testsFirst restores the strict order.
+    let schemaOk: boolean;
+    if (deps.testsFirst) {
+      await authorStep();
+      schemaOk = await compileStep();
+    } else [, schemaOk] = await Promise.all([authorStep(), compileStep()]);
     if (schemaOk) compiled.push(id);
   };
   const queue = [...procedures];
-  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+  const concurrency = Math.max(1, deps.concurrency ?? (Number(process.env.FACTORY_BUILD_CONCURRENCY) || 8));
+  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) await buildOne(next);
   }));
   // Keep the run order stable for gating and reports regardless of which procedure finished first.
@@ -96,25 +107,38 @@ export async function build(root: string, city: string, procedures: { proc: stri
       const { pages, city: manifest } = assemble(root, city);
       return `${pages} page(s), ${manifest}`;
     });
-  if (assembled && deps.runGates) {
-    for (const id of compiled) {
-      await attempt(id, "gate (G1 + typecheck + hidden tests)", async () => {
-        const ok = await gate(root, id, false);
-        const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
-        return { ok: ok && !!g2 && !g2.failed.length,
-          detail: `${ok ? "pass" : "fail"}${g2 ? ` · hidden ${g2.passed}/${g2.total}` : " · not scored"}` };
-      });
-      const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
-      if (g2?.failed.length && !attributableToRules(g2.failed)) {
-        step(id, "repair", false, "not attributable to compiled rules; fix belongs in the app");
-      } else if (g2?.failed.length) {
-        await attempt(id, "repair", async () => {
-          const result = await repair(root, id, deps.compiler(), () => gate(root, id, false), log);
-          return { ok: result.green, detail: `${result.status}: ${result.before.passed}/${result.before.total}` +
-            (result.after ? ` → ${result.after.passed}/${result.after.total}` : "") + (result.green ? " (green)" : "") };
+  const appUrl = deps.appUrl ?? process.env.FACTORY_APP_URL ?? "http://127.0.0.1:3000";
+  // The gate reads FACTORY_APP_URL; point it at the same app this build starts or reuses.
+  process.env.FACTORY_APP_URL = appUrl;
+  // The app exists as soon as it is assembled: say so (with its address) before the slower testing starts.
+  if (assembled) step(city, "app ready", true, appUrl);
+  if (assembled && deps.runGates && compiled.length) {
+    const appUp = await attempt(city, "start city app", async () => {
+      const { started } = await ensureCityApp(root, city, appUrl, { keep: true });
+      return started ? `started at ${appUrl}` : `already running at ${appUrl}`;
+    });
+    // Two procedures are tested at once (each runs its cases three at a time); repair follows its own gate.
+    const gateQueue = appUp ? [...compiled] : [];
+    await Promise.all(Array.from({ length: Math.min(2, gateQueue.length) }, async () => {
+      for (let id = gateQueue.shift(); id; id = gateQueue.shift()) {
+        await attempt(id, "gate (G1 + typecheck + hidden tests)", async () => {
+          const ok = await gate(root, id, false);
+          const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
+          return { ok: ok && !!g2 && !g2.failed.length,
+            detail: `${ok ? "pass" : "fail"}${g2 ? ` · hidden ${g2.passed}/${g2.total}` : " · not scored"}` };
         });
+        const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
+        if (g2?.failed.length && !attributableToRules(g2.failed)) {
+          step(id, "repair", false, "not attributable to compiled rules; fix belongs in the app");
+        } else if (g2?.failed.length) {
+          await attempt(id, "repair", async () => {
+            const result = await repair(root, id, deps.compiler(), () => gate(root, id, false), log);
+            return { ok: result.green, detail: `${result.status}: ${result.before.passed}/${result.before.total}` +
+              (result.after ? ` → ${result.after.passed}/${result.after.total}` : "") + (result.green ? " (green)" : "") };
+          });
+        }
       }
-    }
+    }));
   }
   // Without gates nothing is scored; say so rather than ending green.
   if (!deps.runGates) for (const id of compiled) step(id, "gate", false, "not scored (--no-gate)");

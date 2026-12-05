@@ -98,13 +98,17 @@ async function main() {
   if (command === "build" && city && proc) {
     const args = process.argv.slice(4);
     const runGates = !args.includes("--no-gate");
-    const procedures = args.filter((arg) => arg !== "--no-gate").map((arg) => {
+    // --fast: the quicker compiler model; every quote is still checked against the official page (G1).
+    const fast = args.includes("--fast");
+    // --tests-first: freeze both test sets before compiling (default: they start together).
+    const testsFirst = args.includes("--tests-first");
+    const procedures = args.filter((arg) => !["--no-gate", "--fast", "--tests-first"].includes(arg)).map((arg) => {
       const at = arg.indexOf("=");
       if (at < 1) throw new Error(`Expected <proc>=<official-url> / <proc>=<公式URL> の形式で指定してください: ${arg}`);
       return { proc: arg.slice(0, at), url: arg.slice(at + 1) };
     });
     const steps = await build(repoRoot, city, procedures,
-      { compiler: anthropicCompiler, author: anthropicHoldoutAuthor, translate, runGates });
+      { compiler: () => anthropicCompiler({ fast }), author: anthropicHoldoutAuthor, translate, runGates, testsFirst });
     const failed = steps.filter((s) => !s.ok).length;
     console.log(`Build / ビルド: ${steps.length - failed}/${steps.length} steps passed / ステップ成功`);
     if (failed) process.exitCode = 1;
@@ -166,7 +170,7 @@ async function main() {
   npm run factory -- issues <city>
   npm run factory -- console
   npm run factory -- catalog <city> <official-index-url>
-  npm run factory -- build <city> <proc>=<official-url>... [--no-gate]
+  npm run factory -- build <city> <proc>=<official-url>... [--no-gate] [--fast] [--tests-first]
   npm run factory -- journey <public-journey-name>`;
   if (command === "--help" || command === "help") console.log(usage);
   else throw new Error(usage);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import type { CompilerModel } from "./model.ts";
+import { toolSchema, type CompilerModel } from "./model.ts";
 import { cachedSources, normalizeQuote } from "./sources.ts";
 import { repoPath } from "./storage.ts";
 import { decisionOutcomeSchema, holdoutSchema, requestId } from "./types.ts";
@@ -128,11 +128,14 @@ Official sources (path-to-text):
 ${JSON.stringify(Object.fromEntries(sources))}`;
 
   let issues: string[] = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Three drafts: structured output removes most format failures, and the third covers an unlucky evidence quote.
+  for (let attempt = 0; attempt < 3; attempt++) {
     let raw: string;
     try {
       const feedback = issues.length ? `\nPrevious draft rejected (${issues.join("; ")}). Return a new complete suite.` : "";
-      raw = await model.generate(prompt + feedback);
+      raw = model.generateJson
+        ? await model.generateJson(prompt + feedback, "test_suite", toolSchema(suite))
+        : await model.generate(prompt + feedback);
     } catch (error) {
       const status = (error as { status?: unknown })?.status;
       throw new Error(`Private author request failed / 非公開テスト作成 API に失敗${typeof status === "number" ? ` (HTTP ${status})` : ""}`);
