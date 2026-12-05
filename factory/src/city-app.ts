@@ -1,6 +1,7 @@
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { repoPath } from "./storage.ts";
+import { createRuntime } from "./runtime.ts";
 import { slug } from "./types.ts";
 
 /** What the factory records about a city app it started, so it can recognise and stop exactly that process. */
@@ -8,29 +9,36 @@ export type CityAppRecord = { city: string; port: string; pid: number; command: 
 
 const recordPath = (city: string) => `runs/city-app-${city}.json`;
 
-/** The city's official names (from its discovered theme and generated manifest): the identity a serving app must show. */
-export function cityIdentity(root: string, city: string): string[] {
-  const names = new Set<string>();
-  for (const path of [`bundles/${city}/theme.json`, `app/generated/${city}/city.json`]) {
-    try {
-      const data = JSON.parse(readFileSync(repoPath(root, path), "utf8"));
-      const name = data.city ?? data.name;
-      for (const value of [name?.en, name?.ja]) if (typeof value === "string" && value.trim()) names.add(value.trim());
-    } catch { /* not discovered or assembled yet */ }
+export type ProbeState = "down" | "serving" | "stale" | "other" | "unmarked";
+
+/**
+ * Ask the app who it is via GET /api/health ({app: "cityagent", city, procedures: ["<id>@<version>"]}), never
+ * following a redirect (a redirecting server is treated as a different app). serving: this city, with every expected procedure version loaded. stale: this city, older versions.
+ * other: a different app or city. unmarked: an app without the readiness marker. down: nothing answers.
+ * This proves which city and runtime versions the server has loaded, not which version a page has rendered;
+ * the gate's page smoke checks the rendered version separately.
+ */
+export async function probeCityApp(url: URL, city: string, expected: string[]): Promise<ProbeState> {
+  let response: Response;
+  try {
+    // Never follow a redirect (equivalent to redirect: "error", but Node reports that as a generic network failure).
+    response = await fetch(new URL("/api/health", url), { redirect: "manual", signal: AbortSignal.timeout(5_000) });
+  } catch {
+    return "down"; // nothing is listening yet
   }
-  return [...names];
+  if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); return "other"; }
+  if (response.status === 404) { await response.body?.cancel(); return "unmarked"; }
+  if (!response.ok) { await response.body?.cancel(); return "other"; }
+  let health: { app?: unknown; city?: unknown; procedures?: unknown };
+  try { health = await response.json(); } catch { return "unmarked"; }
+  if (health.app !== "cityagent" || health.city !== city || !Array.isArray(health.procedures)) return "other";
+  const loaded = new Set(health.procedures.filter((p): p is string => typeof p === "string"));
+  return expected.every((p) => loaded.has(p)) ? "serving" : "stale";
 }
 
-/** down: nothing answers. serving: this city's app. other: something else is on the port. */
-export async function probeCityApp(url: URL, names: string[]): Promise<"down" | "serving" | "other"> {
-  try {
-    const response = await fetch(new URL("/?lang=en", url), { signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) { await response.body?.cancel(); return "other"; }
-    const page = await response.text();
-    return names.some((name) => page.includes(name)) ? "serving" : "other";
-  } catch {
-    return "down";
-  }
+/** The procedure versions this factory assembled for the city: what a serving app must have loaded. */
+export function expectedProcedures(root: string, city: string): string[] {
+  return createRuntime(root).listRequestTypes(city).map(({ id, version }) => `${id}@${version}`).sort();
 }
 
 function readRecord(root: string, city: string): CityAppRecord | undefined {
@@ -43,10 +51,10 @@ function commandOf(pid: number): string | undefined {
 }
 
 /**
- * Make sure THIS city's app is serving at `url` before anything is tested or linked. Reuse only an app whose page
- * names the city (its official name from the theme or manifest); refuse a port held by anything else. Otherwise
+ * Make sure THIS city's app is serving at `url` before anything is tested or linked. Reuse only an app whose
+ * /api/health names this city with every assembled procedure version loaded; refuse anything else. Otherwise
  * start `npm --prefix app run dev` for the city on that port, record pid/port/city/command in runs/, and wait until
- * the page names the city. Loopback only; the environment (including any model key) is inherited, never read here.
+ * its health marker reports this city and the assembled versions. Loopback only; the environment (including any model key) is inherited, never read here.
  */
 export async function ensureCityApp(root: string, city: string, url: URL | string,
   { timeoutMs = 90_000, keep = false, runDir }: { timeoutMs?: number; keep?: boolean; runDir?: string } = {}):
@@ -56,14 +64,20 @@ export async function ensureCityApp(root: string, city: string, url: URL | strin
   if (target.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(target.hostname) || !target.port) {
     throw new Error("City app URL must be http://127.0.0.1:<port> / 自治体アプリの URL はローカルのポートを指定してください");
   }
-  const names = cityIdentity(root, city);
-  if (!names.length) throw new Error(`No discovered name for ${city} to verify its app / ${city} の名称が未取得です`);
-  const state = await probeCityApp(target, names);
+  const expected = expectedProcedures(root, city);
+  if (!expected.length) throw new Error(`Nothing assembled for ${city} yet / ${city} のアプリが未生成です`);
+  const state = await probeCityApp(target, city, expected);
   if (state === "other") {
-    throw new Error(`Port ${target.port} is serving a different app, not ${names[0]} / ポート ${target.port} では別のアプリが動いています`);
+    throw new Error(`Port ${target.port} is serving a different app, not ${city} / ポート ${target.port} では別のアプリが動いています`);
+  }
+  if (state === "unmarked") {
+    throw new Error(`Port ${target.port} has no /api/health readiness marker; update the app / 準備確認用の /api/health がありません`);
+  }
+  if (state === "stale") {
+    throw new Error(`The ${city} app on port ${target.port} has older procedure versions loaded; restart it / 古い版を読み込んでいます。再起動してください`);
   }
   if (state === "serving") {
-    // A recorded app for another city on this port means the identity check was fooled by a shared name; refuse.
+    // A recorded app for this city on another port means two servers claim the city; refuse rather than guess.
     const recorded = readRecord(root, city);
     if (recorded && recorded.port !== target.port && commandOf(recorded.pid)) {
       throw new Error(`${city} is recorded on port ${recorded.port}, not ${target.port} / 記録と異なるポートです`);
@@ -89,7 +103,7 @@ export async function ensureCityApp(root: string, city: string, url: URL | strin
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`City app exited (${child.exitCode}); see runs/app-${city}-${target.port}.log`);
-    const now = await probeCityApp(target, names);
+    const now = await probeCityApp(target, city, expected);
     if (now === "serving") return { started: true, stop, pid: child.pid };
     await new Promise((resolve) => setTimeout(resolve, 1_000));
   }

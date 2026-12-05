@@ -79,21 +79,35 @@ test("compile and the test author use forced structured output when the model of
   assert.equal(calls, 3);
 });
 
-test("the city app launcher reuses only an app that shows this city's name", async (t) => {
+test("the city app launcher reuses only an app whose health marker shows this city and the assembled versions", async (t) => {
   const dir = root(t);
-  writeJson(dir, "bundles/testville/theme.json", { city: { en: "Testville City", ja: "テスト市" } });
-  let page = "<title>Testville City</title>";
-  const server = createServer((_req, res) => res.end(page));
+  writeJson(dir, "bundles/testville/move-in.json", { ...bundleFor("testville/move-in"), version: 2 });
+  let health: unknown = { app: "cityagent", city: "testville", procedures: ["testville/move-in@2"] };
+  let status = 200;
+  let redirect = false;
+  const server = createServer((req, res) => {
+    if (redirect) { res.writeHead(302, { Location: "http://127.0.0.1:1/" }); return res.end(); }
+    if (req.url !== "/api/health") { res.writeHead(404); return res.end(); }
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(health));
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const addr = server.address();
     assert.ok(addr && typeof addr !== "string");
     const url = `http://127.0.0.1:${addr.port}`;
-    assert.equal((await ensureCityApp(dir, "testville", url)).started, false, "matching identity: reuse");
-    page = "<title>Another City</title>";
-    await assert.rejects(ensureCityApp(dir, "testville", url), /serving a different app/, "never reuse another app");
+    assert.equal((await ensureCityApp(dir, "testville", url)).started, false, "this city with the assembled version: reuse");
+    health = { app: "cityagent", city: "othertown", procedures: ["othertown/x@1"] };
+    await assert.rejects(ensureCityApp(dir, "testville", url), /serving a different app/, "another city's app is never reused");
+    health = { app: "cityagent", city: "testville", procedures: ["testville/move-in@1"] };
+    await assert.rejects(ensureCityApp(dir, "testville", url), /older procedure versions/);
+    status = 404;
+    await assert.rejects(ensureCityApp(dir, "testville", url), /readiness marker/);
+    status = 200;
+    redirect = true;
+    await assert.rejects(ensureCityApp(dir, "testville", url), /different app/, "redirects are refused");
     await assert.rejects(ensureCityApp(dir, "testville", "https://example.com:443"), /127\.0\.0\.1/);
-    await assert.rejects(ensureCityApp(dir, "nameless", url), /No discovered name/);
+    await assert.rejects(ensureCityApp(dir, "nothing-built", url), /Nothing assembled/);
   } finally {
     server.close();
   }
