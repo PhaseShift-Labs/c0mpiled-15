@@ -1,0 +1,17 @@
+{
+  "url": "https://www.city.shibuya.tokyo.jp/kurashi/jumin/utsushi/utsushi_copy.html",
+  "fetched_at": "2026-12-05T06:23:25.976Z",
+  "sha256": "0144d2edcf1721ef2d245ac2b5010082c4423ce0adb8756917f31adf7d9d9bed",
+  "files": {
+    "page.html": {
+      "url": "https://www.city.shibuya.tokyo.jp/kurashi/jumin/utsushi/utsushi_copy.html",
+      "fetched_at": "2026-12-05T06:23:25.976Z",
+      "sha256": "0144d2edcf1721ef2d245ac2b5010082c4423ce0adb8756917f31adf7d9d9bed"
+    },
+    "form.pdf": {
+      "url": "https://files.city.shibuya.tokyo.jp/assets/12995aba8b194961be709ba879857f70/f57989aa1c084da7a2d6f9c0d1f9ae6d/20250818_jyuminhyo.pdf",
+      "fetched_at": "2026-12-05T06:23:25.978Z",
+      "sha256": "0a5590a5fb6caa0c88c9d1b5792705e9928d2a6eefd02b7038659027c9e5fbb0"
+    }
+  }
+}

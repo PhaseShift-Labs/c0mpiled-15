@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { PDFDocument } from "pdf-lib";
+import { extractText, getDocumentProxy } from "unpdf";
+import { assemble } from "../src/assemble.ts";
+import { compile } from "../src/compile.ts";
+import { verifyCitations } from "../src/g1.ts";
+import { parseCondition } from "../src/rules.ts";
+import { checkBundle, createRuntime } from "../src/runtime.ts";
+import { cachedSources, discover } from "../src/sources.ts";
+import { writeFile } from "../src/storage.ts";
+import type { RequestType } from "../src/types.ts";
+
+const id = "shibuya/juminhyo-copy";
+const pagePath = `sources/${id}/page.html`;
+const pdfPath = `sources/${id}/form.pdf`;
+const url = "https://www.city.shibuya.tokyo.jp/kurashi/jumin/utsushi/utsushi_copy.html";
+const copy = { ja: "住民票の写し", en: "Residence certificate copy" };
+const proxy = { ja: "本人自筆・署名済みの委任状", en: "Power of attorney signed by the resident" };
+const pattern: RequestType = {
+  id, version: 1, effective_from: "2026-12-05",
+  kind: "certificate", title: copy,
+  department: { name: { ja: "住民戸籍課住民登録係", en: "Resident Registration" }, phone: "03-3463-1696", cite: "department" },
+  channels: [{ id: "window", fee_jpy: 300, online: false, cite: "fee" }],
+  intake: [
+    { key: "requester_relation", type: "enum", options: ["self", "proxy"], label: copy, required: true, cite: "proxy" },
+    { key: "subject_name", type: "text", label: { ja: "氏名", en: "Name" }, required: false, cite: "form" },
+  ],
+  documents: [{ key: "power_of_attorney", label: proxy, cite: "proxy" }],
+  rules: [{ id: "R1", when: "requester_relation == 'proxy'", require: ["power_of_attorney"], explain: proxy, severity: "blocking", cite: "proxy" }],
+  form: { pdf: pdfPath, fields: { "氏名": "subject_name" } },
+  citations: {
+    department: { source: pagePath, quote: "住民戸籍課住民登録係" },
+    fee: { source: pagePath, quote: "住民票の写し 1通300円" },
+    proxy: { source: pagePath, quote: proxy.ja },
+    form: { source: pagePath, quote: "住民票関係請求書（窓口用）" },
+  },
+};
+
+function scratch(t: { after: (fn: () => void) => void }): string {
+  const root = mkdtempSync(join(process.env.DELTA_SCRATCH_DIR || tmpdir(), "city-factory-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  return root;
+}
+
+async function mockDiscovery(root: string) {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage();
+  doc.getForm().createTextField("氏名").addToPage(page);
+  const pdf = await doc.save();
+  const home = "https://www.city.shibuya.tokyo.jp";
+  const html = `<main><p>住民戸籍課住民登録係</p>
+    <p><strong>住民票の写し</strong>　１通３００円</p>
+    <p>本人自筆・署名済みの<a>委任状</a></p>
+    <a href="/forms/window.pdf">住民票関係請求書（窓口用）</a>
+    <a href="/forms/sample.pdf">住民票関係請求書の記載例</a>
+    <script>window.config={notEvidence:true}</script></main>`;
+  const mock = (async (input: URL) => {
+    switch (input.href) {
+      case url: return new Response(html);
+      case `${home}/forms/window.pdf`: return new Response(new Uint8Array(pdf));
+      case `${home}/`: return new Response(`<link rel="stylesheet" href="/_nuxt/entry.demo.css">
+        <footer><img src="/logo_symbol.svg" alt="渋谷区ロゴ"><p class="copyright">Shibuya City Office</p></footer>`);
+      case `${home}/logo_symbol.svg`: return new Response("<svg />");
+      case `${home}/_nuxt/entry.demo.css`: return new Response(":root{--vc-clr-primary:#000}.u-rich-editor-contents a{color:#4d65cb}");
+      default: throw new Error(`Unplanned fetch ${input.href}`);
+    }
+  }) as typeof fetch;
+  return discover(root, id, url, mock);
+}
+
+test("G1 normalizes width and whitespace, but fails dangling or weak citations", async (t) => {
+  const root = scratch(t);
+  const { files, theme } = await mockDiscovery(root);
+  assert.deepEqual(Object.keys(files), ["page.html", "form.pdf"]);
+  assert.deepEqual(theme?.colors, { primary: "#000000", accent: "#4d65cb" });
+  assert.doesNotMatch(readFileSync(join(root, pagePath), "utf8"), /window.config/);
+  const sources = await cachedSources(root, id);
+  assert.deepEqual(verifyCitations(pattern, sources), { checked: 4, verbatim: 4, errors: [] });
+  const broken = structuredClone(pattern);
+  broken.citations.fee.quote = "住民票の写し 1通999円";
+  broken.citations.proxy.quote = "委任状";
+  delete broken.citations.department;
+  const failure = verifyCitations(broken, sources);
+  assert.equal(failure.checked, 4);
+  assert.equal(failure.verbatim, 1);
+  assert.equal(failure.errors.length, 3);
+  writeFile(root, pagePath, "<main>changed</main>");
+  await assert.rejects(cachedSources(root, id), /hash mismatch/);
+});
+
+test("compile retries a failed G1 and supplies the bundle to runtime, PDF and assembler", async (t) => {
+  const root = scratch(t);
+  await mockDiscovery(root);
+  const invalid = structuredClone(pattern);
+  invalid.citations.fee.quote = "住民票の写し 1通999円";
+  let calls = 0;
+  const model = { generate: async (prompt: string) => {
+    calls++;
+    assert.match(prompt, /住民票の写し 1通300円/);
+    if (calls === 1) return JSON.stringify(invalid);
+    assert.match(prompt, /Previous response failed checks/);
+    return JSON.stringify(pattern);
+  } };
+  const result = await compile(root, id, model);
+  assert.equal(calls, 2);
+  assert.equal(result.verbatim, 4);
+  const runtime = createRuntime(root);
+  assert.deepEqual(runtime.listRequestTypes("shibuya"), [result.bundle]);
+  assert.equal(runtime.latestReport(id)?.g1_citations.verbatim, 4);
+  const finding = runtime.check(id, { requester_relation: "proxy" });
+  assert.equal(finding.outcome, "needs_documents");
+  assert.deepEqual(finding.missing, ["power_of_attorney"]);
+  assert.equal(finding.findings[0].cite, "proxy");
+  assert.equal(runtime.check(id, { requester_relation: "proxy", power_of_attorney: true }).outcome, "valid");
+  assert.equal(runtime.check(id, { requester_relation: "wrong" }).outcome, "incomplete");
+  const filled = await runtime.fillForm(id, { subject_name: "Example Resident" });
+  assert.equal((await PDFDocument.load(filled)).getForm().getTextField("氏名").getText(), "Example Resident");
+  assert.throws(() => assemble(root, "shibuya"), /contract missing/);
+  writeFile(root, "app/COMPONENTS.md", "Fixture app contract");
+  assert.deepEqual(assemble(root, "shibuya"), { pages: 1, registry: "app/generated/shibuya/registry.ts" });
+  assert.match(readFileSync(join(root, "app/generated/shibuya/registry.ts"), "utf8"), /satisfies CityRegistry/);
+  assert.match(readFileSync(join(root, "app/generated/shibuya/pages/juminhyo-copy.tsx"), "utf8"), /<ResidentApplication/);
+});
+
+test("failed compile never writes a bundle; invalid conditions are not evaluated", async (t) => {
+  const root = scratch(t);
+  await mockDiscovery(root);
+  await assert.rejects(compile(root, id, { generate: async () => "{}" }));
+  assert.equal(existsSync(join(root, `bundles/${id}.json`)), false);
+  assert.throws(() => parseCondition("requester_relation == 'proxy' &&"), /Unsupported rule/);
+  assert.equal(parseCondition("requester_relation != 'self'").match({}), false);
+  assert.equal(parseCondition("channel == 'window' && count == 2 || urgent == true").match({ urgent: true }), true);
+  const advisory = structuredClone(pattern);
+  advisory.rules[0].severity = "advisory";
+  const result = checkBundle(advisory, { requester_relation: "proxy" });
+  assert.equal(result.outcome, "valid");
+  assert.equal(result.findings.length, 1);
+});
+
+test("live Shibuya discovery, fixture compiler response, and CJK fill of the official PDF", {
+  skip: !process.env.FACTORY_TEST_LIVE || !process.env.FACTORY_PDF_FONT,
+}, async (t) => {
+  const root = scratch(t);
+  const { files, theme } = await discover(root, id, url);
+  assert.deepEqual(Object.keys(files), ["page.html", "form.pdf"]);
+  assert.equal(theme?.city.ja, "渋谷区");
+  const result = await compile(root, id, { generate: async () => JSON.stringify(pattern) });
+  assert.equal(result.verbatim, result.checked);
+  const filled = await createRuntime(root).fillForm(id, { subject_name: "山田花子" });
+  const { text } = await extractText(await getDocumentProxy(filled), { mergePages: true });
+  assert.match(text, /山田花子/);
+});

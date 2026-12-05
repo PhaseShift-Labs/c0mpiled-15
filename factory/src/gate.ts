@@ -1,0 +1,137 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+import { saveGateReport } from "./compile.ts";
+import { verifyCitations } from "./g1.ts";
+import { createRuntime } from "./runtime.ts";
+import { cachedSources, normalizeQuote } from "./sources.ts";
+import { repoPath } from "./storage.ts";
+import { holdoutSchema } from "./types.ts";
+import type { GateReport, Holdout, RequestType } from "./types.ts";
+
+function typecheckApp(root: string): boolean {
+  const { status, error } = spawnSync(
+    process.execPath, [repoPath(root, "app/node_modules/typescript/bin/tsc"), "--noEmit"],
+    { cwd: repoPath(root, "app"), stdio: "inherit" },
+  );
+  if (error) throw error;
+  return status === 0;
+}
+
+function readScenarios(root: string, id: string): Holdout[] {
+  let lines;
+  try {
+    lines = readFileSync(repoPath(root, `holdouts/${id}.jsonl`), "utf8")
+      .split(/\r?\n/).filter((line) => line.trim());
+  } catch {
+    throw new Error(`Holdouts unavailable; run G2 in kickoff / ホールドアウト未配置。kickoff で実行: ${id}`);
+  }
+  const cases = lines.map((line, index) => {
+    try {
+      return holdoutSchema.parse(JSON.parse(line));
+    } catch {
+      throw new Error(`Invalid holdout record / 無効なホールドアウト: ${index + 1}`);
+    }
+  });
+  if (!cases.length || new Set(cases.map(({ id }) => id)).size !== cases.length) {
+    throw new Error("Holdouts are empty or have duplicate IDs / ホールドアウトが空か ID が重複しています");
+  }
+  return cases;
+}
+
+function localAppUrl(): URL {
+  const url = new URL(process.env.FACTORY_APP_URL || "http://127.0.0.1:3000");
+  if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("FACTORY_APP_URL must point to a local app / FACTORY_APP_URL はローカルアプリを指定してください");
+  }
+  return url;
+}
+
+type HoldoutResults = NonNullable<GateReport["g2_holdouts"]>;
+
+async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<HoldoutResults> {
+  const site = localAppUrl();
+  const browser = await chromium.launch();
+  const failed: HoldoutResults["failed"] = [];
+  try {
+    const smoke = await browser.newPage();
+    try {
+      for (const lang of ["en", "ja"] as const) {
+        const response = await smoke.goto(new URL(`/${bundle.id}?lang=${lang}`, site).href, { timeout: 20_000 });
+        if (!response?.ok()) throw new Error("Procedure page did not load / 手続きページの読み込みに失敗");
+        await smoke.getByRole("heading", { level: 1, name: bundle.title[lang], exact: true }).waitFor({ timeout: 10_000 });
+        await smoke.getByTestId("application-check").waitFor({ timeout: 10_000 });
+      }
+    } catch {
+      throw new Error("Generated procedure page failed its EN/JA smoke check / 生成ページの EN/JA 表示確認に失敗");
+    } finally {
+      await smoke.close();
+    }
+
+    const city = bundle.id.split("/")[0];
+    for (const scenario of cases) {
+      const page = await browser.newPage();
+      let reason: string | undefined;
+      try {
+        const response = await page.goto(new URL(`/${city}?lang=${scenario.lang}`, site).href, { timeout: 20_000 });
+        if (!response?.ok() || new URL(page.url()).origin !== site.origin) throw new Error("navigation");
+        if (scenario.class !== "out_of_scope" && Object.keys(scenario.facts).length) {
+          const result = await page.request.post(new URL("/api/application", site).href, {
+            data: { action: "check", id: bundle.id, facts: scenario.facts }, timeout: 10_000,
+          });
+          if (!result.ok() || (await result.json()).outcome !== scenario.expect.outcome) {
+            reason = "Unexpected application check result / 申請チェックが期待値と不一致";
+          }
+        }
+        await page.getByTestId("resident-chat-input").fill(scenario.input, { timeout: 10_000 });
+        await page.getByTestId("resident-chat-send").click({ timeout: 10_000 });
+        const answer = page.getByTestId("resident-chat-answer").last();
+        await answer.waitFor({ timeout: 90_000 });
+        const text = normalizeQuote(await answer.innerText()).toLowerCase();
+        const outcome = await answer.getAttribute("data-outcome");
+        if (!outcome) reason ??= "Resident outcome unavailable / 住民向け回答の判定なし";
+        else if (outcome !== scenario.expect.outcome) reason ??= "Unexpected resident outcome / 判定が期待値と不一致";
+        else if (!scenario.expect.must_mention.every((word) => text.includes(normalizeQuote(word).toLowerCase()))) {
+          reason ??= "Required wording missing / 必須の記述なし";
+        } else if (scenario.expect.must_cite && !(await answer.getByTestId("resident-chat-citation").count())) {
+          reason ??= "Citation missing from answer / 回答に引用なし";
+        }
+      } catch {
+        // Playwright errors can include hidden input. Store only a safe reason.
+        reason ??= "Resident interaction did not complete / 住民向け操作が未完了";
+      } finally {
+        await page.close();
+      }
+      if (reason) failed.push({ id: scenario.id, class: scenario.class, reason });
+    }
+  } finally {
+    await browser.close();
+  }
+  return { total: cases.length, passed: cases.length - failed.length, failed };
+}
+
+export async function gate(root: string, id: string, citationsOnly: boolean): Promise<boolean> {
+  const bundle = createRuntime(root).getRequestType(id);
+  const { checked, verbatim, errors } = verifyCitations(bundle, await cachedSources(root, id));
+  const g1 = { checked, verbatim };
+  console.log(`G1: ${verbatim}/${checked} verified / 引用を確認`);
+  let g2: HoldoutResults | undefined;
+  try {
+    if (errors.length) {
+      errors.forEach((error) => console.error(error));
+      return false;
+    }
+    if (citationsOnly) return true;
+    if (!typecheckApp(root)) {
+      console.error("App typecheck failed / アプリの型チェック失敗");
+      return false;
+    }
+    g2 = await browserGate(bundle, readScenarios(root, id));
+    console.log(`G2 Playwright: ${g2.passed}/${g2.total} passed / シナリオ合格`);
+    return !g2.failed.length;
+  } finally {
+    // Preserve the G1 result even if the app is missing or unable to run.
+    saveGateReport(root, bundle, g1, g2);
+  }
+}

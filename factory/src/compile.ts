@@ -1,0 +1,88 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { fillableFields } from "./forms.ts";
+import { verifyCitations } from "./g1.ts";
+import type { CompilerModel } from "./model.ts";
+import { validateRules } from "./rules.ts";
+import { cachedSources } from "./sources.ts";
+import { missingFile, readJson, writeJson } from "./storage.ts";
+import { requestId, requestTypeSchema } from "./types.ts";
+import type { GateReport, RequestType } from "./types.ts";
+
+export async function compile(root: string, id: string, model: CompilerModel, onReject?: (message: string) => void) {
+  requestId.parse(id);
+  const sources = await cachedSources(root, id);
+  const path = `bundles/${id}.json`;
+  let previousVersion = 0;
+  try {
+    previousVersion = requestTypeSchema.parse(readJson(root, path)).version;
+  } catch (error) {
+    if (!missingFile(error)) throw error;
+  }
+  const version = previousVersion + 1;
+  const date = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+  const formFields = new Map(await Promise.all([...sources.keys()].filter((path) => path.endsWith(".pdf"))
+    .map(async (path) => [path, await fillableFields(root, path)] as const)));
+  const prompt = `Compile the procedure ${id}, version ${version}, effective_from ${date}.
+Use the supplied source text only. If something is not supported, omit it; never invent a fee or requirement.
+Use bilingual labels and explanations. Use snake_case keys for facts and documents, and kebab-case channel ids.
+Make intake fields required only if needed for all cases covered by your rules. Treat document keys as boolean facts
+(true means provided). A rule condition must be "always" or use intake keys in comparisons, e.g.
+"requester_relation == 'proxy'"; compare with == or != to string, boolean, or number literals; join with && or ||
+without parentheses. Use full, specific verbatim clauses for citations, at least four CJK characters in Japanese.
+Cite everything in department, channels, intake, documents and rules. Do not cite a heading alone for a fee or
+requirement. Optionally set form.pdf to a path in the fillable PDF field map below, and map only those
+labels to cited intake keys. For flat Shibuya PDFs these fields refer to the subject in section 1,
+not the applicant's signature in section 3. Leave signatures and unverified layouts blank.
+
+Fillable PDF field names (JSON path-to-names map):
+${JSON.stringify(Object.fromEntries(formFields))}
+
+JSON schema:
+${JSON.stringify(z.toJSONSchema(requestTypeSchema))}
+
+Sources (JSON path-to-text map, line breaks represent source blocks):
+${JSON.stringify(Object.fromEntries(sources))}`;
+  let feedback = "";
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const reply = await model.generate(prompt + feedback);
+    let result;
+    try {
+      const json = JSON.parse(reply);
+      const bundle = requestTypeSchema.parse({ ...json, id, version, effective_from: date });
+      validateRules(bundle);
+      const { errors, checked, verbatim } = verifyCitations(bundle, sources);
+      if (errors.length) saveGateReport(root, bundle, { checked, verbatim });
+      if (bundle.form) {
+        const allowed = formFields.get(bundle.form.pdf) ?? [];
+        for (const field of Object.keys(bundle.form.fields)) {
+          if (!allowed.includes(field)) errors.push(`Unknown fillable PDF field / 記入できない PDF 項目: ${field}`);
+        }
+      }
+      if (errors.length) throw new Error(errors.join("\n"));
+      result = { bundle, checked, verbatim };
+    } catch (error) {
+      onReject?.(`Compiler attempt ${attempt} rejected / コンパイル試行 ${attempt} を却下: ${String(error)}`);
+      if (attempt === 2) throw error;
+      feedback = `\nPrevious response failed checks. Correct these errors; return the full JSON object:\n${String(error)}`;
+      continue;
+    }
+    writeJson(root, path, result.bundle);
+    saveGateReport(root, result.bundle, { checked: result.checked, verbatim: result.verbatim });
+    return result;
+  }
+  throw new Error("No valid bundle / 有効なバンドルがありません");
+}
+
+export function saveGateReport(
+  root: string,
+  bundle: RequestType,
+  citations: GateReport["g1_citations"],
+  holdouts?: GateReport["g2_holdouts"],
+) {
+  const run = new Date().toISOString();
+  writeJson(root, `runs/${run.replaceAll(":", "-")}-${randomUUID().slice(0, 8)}/report.json`, {
+    run, request_type: bundle.id, version: bundle.version, g1_citations: citations,
+    g2_holdouts: holdouts, published: false,
+  });
+}

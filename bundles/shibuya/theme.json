@@ -1,0 +1,15 @@
+{
+  "city": {
+    "ja": "渋谷区",
+    "en": "Shibuya City"
+  },
+  "logo": "sources/shibuya/logo.svg",
+  "colors": {
+    "primary": "#000000",
+    "accent": "#4d65cb"
+  },
+  "site": "https://www.city.shibuya.tokyo.jp/",
+  "cite": {
+    "logo": "https://www.city.shibuya.tokyo.jp/"
+  }
+}

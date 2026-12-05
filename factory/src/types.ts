@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 export const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-export const requestId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const requestId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  .refine((id) => !id.endsWith("/theme"), "theme is reserved / theme は予約済みです");
 const text = z.string().trim().min(1);
 const localized = z.object({ ja: text, en: text });
 const citation = z.object({ source: text, quote: z.string().min(1) });

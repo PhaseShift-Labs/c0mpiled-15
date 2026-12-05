@@ -1,0 +1,21 @@
+**English** | [日本語](README.ja.md)
+
+# City Hall Factory engine
+
+From `factory/` on Node 22.18+:
+
+```sh
+npm ci
+npm run factory -- discover shibuya juminhyo-copy https://www.city.shibuya.tokyo.jp/kurashi/jumin/utsushi/utsushi_copy.html
+npm run factory -- compile shibuya juminhyo-copy
+npm run factory -- assemble shibuya
+npm run factory -- gate shibuya juminhyo-copy --citations-only
+```
+
+- **Discover** saves an HTML snapshot (without scripts), linked blank PDF forms, and SHA-256 provenance under `sources/`. It extracts the Shibuya emblem and site colors for `bundles/shibuya/theme.json`.
+- **Compile** reads only cached sources. Set `ANTHROPIC_API_KEY` in your environment or untracked `factory/.env`. It defaults to `claude-opus-5-5`; override with `FACTORY_COMPILER_MODEL` only if needed. G1 checks citation references and verbatim quotes with NFKC and whitespace normalization. A rejected bundle is not written. G1 verifies quote presence, not whether a quote supports the whole claim.
+- **Assemble** requires `app/COMPONENTS.md`. It generates one procedure page and a registry under `app/generated/<city>/`. Rerun it after compiling a new bundle version.
+- **Gate** without `--citations-only` runs the app's `tsc --noEmit` and Playwright. Run it **only in kickoff**, where private scenarios are available. Run `npx playwright install chromium` in `factory/` and start the local app with its resident-model credentials. The gate uses `http://127.0.0.1:3000` by default (`FACTORY_APP_URL` can change the loopback port). The report retains only scenario IDs, classes, and failure summaries.
+- **Runtime**: import `@c0mpiled/factory/runtime` or `factory/src/runtime.ts` from server code. `check` treats a document key as provided only when its fact is `true`. Set `FACTORY_PDF_FONT` to a local Noto Sans JP `.ttf` path for CJK PDF input. The flat Shibuya PDF adapter is pinned to the discovered form revision and leaves signatures for the resident.
+
+Run `npm test` and `npm run typecheck` for local checks. `FACTORY_TEST_LIVE=1` plus `FACTORY_PDF_FONT` enables the public-source integration test with a fixture model response, not a live model call.
