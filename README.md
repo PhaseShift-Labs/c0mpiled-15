@@ -24,7 +24,9 @@ That means **two deliverables judged together**:
 ## Repo layout
 
 ```
-docs/PLAYBOOK.md   ← START HERE: timeline, roles, how we work in Delta
+docs/PLAYBOOK.md   ← START HERE: timeline, roles
+docs/DELTA.md      ← first-time Delta guide (threads, forks, merges)
+Idea survey (score + pick): https://claude.ai/artifact/UwdfsR36wHsdmaMagoZc2j
 docs/IDEATION.md   ← the idea, open questions, decision log
 docs/SUBMISSION.md ← video script + submission checklist
 factory/           ← the Software Factory (discover → compile → gates → repair → generate app)

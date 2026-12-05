@@ -30,6 +30,8 @@
 
 ```
 docs/PLAYBOOK.ja.md   ← まずここから: タイムライン、役割、Delta での進め方
+docs/DELTA.ja.md      ← Delta 初回ガイド（スレッド、分岐、マージ）
+アイデア採点（スコア＋判子）: https://claude.ai/artifact/UwdfsR36wHsdmaMagoZc2j
 docs/IDEATION.ja.md   ← アイデア、未決事項、決定ログ
 docs/SUBMISSION.ja.md ← 動画台本 + 提出チェックリスト
 factory/              ← Software Factory 本体（discover → compile → gates → repair → generate app）

@@ -6,3 +6,4 @@ node_modules/
 *.pyc
 .DS_Store
 demo/*.mp4
+.delta/
