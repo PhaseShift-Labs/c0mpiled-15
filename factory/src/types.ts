@@ -25,6 +25,7 @@ export const requestTypeSchema = z.object({
   })),
   rules: z.array(z.object({
     id: text, when: text, require: z.array(text), explain: localized, severity, cite: text,
+    outcome: z.literal("out_of_scope").optional(),
   })),
   documents: z.array(z.object({ key: text, label: localized, cite: text })),
   form: z.object({ pdf: text, fields: z.record(text, text) }).optional(),

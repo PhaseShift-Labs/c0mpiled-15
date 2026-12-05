@@ -10,7 +10,7 @@ import { compile } from "../src/compile.ts";
 import { fillPdf, fillableFields } from "../src/forms.ts";
 import { verifyCitations } from "../src/g1.ts";
 import { authorHoldouts } from "../src/holdout-author.ts";
-import { parseCondition } from "../src/rules.ts";
+import { parseCondition, validateRules } from "../src/rules.ts";
 import { checkBundle, createRuntime } from "../src/runtime.ts";
 import { cachedSources, discover } from "../src/sources.ts";
 import { repoRoot, writeFile } from "../src/storage.ts";
@@ -176,6 +176,35 @@ test("unstated or variable fees are null rather than an invented zero", () => {
   assert.equal(requestTypeSchema.parse({ ...pattern, channels: [channel] }).channels[0].fee_jpy, null);
   assert.equal(requestTypeSchema.safeParse({ ...pattern, channels: [{ ...channel, fee_jpy: undefined }] }).success, false);
   assert.equal(requestTypeSchema.safeParse({ ...pattern, channels: [{ ...channel, fee_jpy: -1 }] }).success, false);
+});
+
+test("cited permit scope takes priority over missing facts and documents", () => {
+  const permit = structuredClone(pattern);
+  permit.kind = "permit";
+  assert.throws(() => validateRules(permit), /Permit needs a cited scope rule/);
+  permit.intake.push({
+    key: "changes_structure_or_use", type: "boolean", required: false,
+    label: { en: "Changes structure or use", ja: "構造または用途の変更" }, cite: "scope",
+  });
+  const scope: RequestType["rules"][number] = {
+    id: "scope", when: "changes_structure_or_use == true", require: [], severity: "blocking",
+    outcome: "out_of_scope", cite: "scope",
+    explain: { en: "Use a different permit for structural work.", ja: "構造変更には別の許可が必要です。" },
+  };
+  permit.citations.scope = { source: pagePath, quote: "対象条件について" };
+  permit.rules.push(scope);
+  assert.throws(() => validateRules(permit), /required intake/);
+  permit.intake.at(-1)!.required = true;
+  validateRules(permit);
+  assert.deepEqual(checkBundle(permit, { changes_structure_or_use: true }), {
+    outcome: "out_of_scope", missing: [],
+    findings: [{ rule: "scope", cite: "scope", severity: "blocking", explain: scope.explain, missing: [] }],
+  });
+  assert.equal(checkBundle(permit, { requester_relation: "self" }).outcome, "incomplete");
+  assert.equal(checkBundle(permit, { changes_structure_or_use: false, requester_relation: "proxy" }).outcome, "needs_documents");
+  assert.equal(checkBundle(permit, { changes_structure_or_use: false, requester_relation: "self" }).outcome, "valid");
+  scope.require = ["power_of_attorney"];
+  assert.throws(() => validateRules(permit), /request no documents/);
 });
 
 test("private author sees only sources, retries unsupported evidence, and freezes its suite", async (t) => {

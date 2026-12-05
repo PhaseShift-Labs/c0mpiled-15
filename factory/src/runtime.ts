@@ -23,12 +23,19 @@ export function checkBundle(bundle: RequestType, facts: Facts) {
     if (!valid) missing.add(field.key);
   }
   const usableFacts = Object.fromEntries(Object.entries(facts).filter(([key]) => !missing.has(key)));
-  const findings = bundle.rules.flatMap((rule) => {
-    if (!parseCondition(rule.when).match(usableFacts)) return [];
+  const triggered = bundle.rules.filter((rule) => parseCondition(rule.when).match(usableFacts));
+  const finding = (rule: RequestType["rules"][number], missing: string[]) => ({
+    rule: rule.id, explain: rule.explain, cite: rule.cite, severity: rule.severity, missing,
+  });
+  const scope = triggered.filter(({ outcome }) => outcome === "out_of_scope");
+  if (scope.length) {
+    return { outcome: "out_of_scope", missing: [], findings: scope.map((rule) => finding(rule, [])) };
+  }
+  const findings = triggered.flatMap((rule) => {
     const required = rule.require.filter((doc) => !Object.hasOwn(facts, doc) || facts[doc] !== true);
     if (rule.require.length && !required.length) return [];
     if (rule.severity === "blocking") required.forEach((doc) => missing.add(doc));
-    return [{ rule: rule.id, explain: rule.explain, cite: rule.cite, severity: rule.severity, missing: required }];
+    return [finding(rule, required)];
   });
   const outcome = findings.some((finding) => finding.severity === "blocking" && !finding.missing.length)
     ? "should_reject"

@@ -40,13 +40,23 @@ export function validateRules(bundle: RequestType): void {
   const documents = unique(bundle.documents.map(({ key }) => key), "documents");
   unique(bundle.channels.map(({ id }) => id), "channels");
   unique(bundle.rules.map(({ id }) => id), "rules");
-  for (const { id, when, require } of bundle.rules) {
-    for (const key of parseCondition(when).keys) {
+  const requiredIntake = new Set(bundle.intake.filter(({ required }) => required).map(({ key }) => key));
+  let hasRequiredScope = false;
+  for (const { id, when, require, outcome, severity } of bundle.rules) {
+    if (outcome === "out_of_scope" && (severity !== "blocking" || require.length || when === "always")) {
+      throw new Error(`${id}: Scope rules must be conditional, blocking, and request no documents / 対象外ルールは条件付き・ブロッキングで、書類を要求しません`);
+    }
+    const { keys } = parseCondition(when);
+    for (const key of keys) {
       if (!intake.has(key)) throw new Error(`${id}: Unknown intake field / 不明な入力項目: ${key}`);
     }
+    if (outcome === "out_of_scope" && keys.every((key) => requiredIntake.has(key))) hasRequiredScope = true;
     for (const key of require) {
       if (!documents.has(key)) throw new Error(`${id}: Unknown document / 不明な書類: ${key}`);
     }
+  }
+  if (bundle.kind === "permit" && !hasRequiredScope) {
+    throw new Error("Permit needs a cited scope rule over required intake / 許可手続きには必須入力に基づく引用付きの対象範囲ルールが必要です");
   }
   for (const field of bundle.intake) {
     if ((field.type === "enum") !== !!field.options) throw new Error(`Invalid options / 無効な選択肢: ${field.key}`);

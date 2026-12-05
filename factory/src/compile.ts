@@ -34,6 +34,11 @@ Make intake fields required only if needed for all cases covered by your rules. 
 (true means provided). A rule condition must be "always" or use intake keys in comparisons, e.g.
 "requester_relation == 'proxy'"; compare with == or != to string, boolean, or number literals; join with && or ||
 without parentheses. Use full, specific verbatim clauses for citations, at least four CJK characters in Japanese.
+For permits, model the source's scope boundary with typed, required intake and at least one cited rule
+with outcome "out_of_scope", severity "blocking", and require []. Only use this for a sourced exclusion
+from this procedure, not for missing paperwork or unknown facts. Check scope facts before document completeness.
+Do not leave explicit scope restrictions in citation text alone. If one applicant path is disallowed but
+another is available, condition the rule on the attempted path and explain the alternate official route.
 Cite everything in department, channels, intake, documents and rules. Do not cite a heading alone for a fee or
 requirement. Optionally set form.pdf to a path in the fillable PDF field map below, and map only those
 labels to cited intake keys. Use the enclosing label to distinguish the applicant from the subject or spouse.
