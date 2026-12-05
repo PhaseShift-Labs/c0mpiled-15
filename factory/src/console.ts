@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import { catalog } from "./catalog.ts";
+import { locateCity } from "./locate.ts";
 import { createRuntime } from "./runtime.ts";
 import { officialUrl } from "./sources.ts";
 import { repoPath } from "./storage.ts";
@@ -46,6 +47,32 @@ function localRequest(req: IncomingMessage, port: number): boolean {
   return hosts.includes(req.headers.host ?? "") &&
     (!origin || hosts.some((host) => origin === `http://${host}`)) &&
     (req.method === "GET" || (req.headers["content-type"] ?? "").startsWith("application/json"));
+}
+
+/**
+ * Official page URL → procedure slug already cached for this city, so a page that was discovered before keeps its
+ * slug (and its frozen test sets) instead of getting a new URL-derived one.
+ */
+export function cachedSlugs(root: string, city: string): Map<string, string> {
+  const map = new Map<string, string>();
+  let procs: string[] = [];
+  try {
+    procs = readdirSync(repoPath(root, `sources/${slug.parse(city)}`), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  } catch { return map; }
+  for (const proc of procs) {
+    try {
+      const { url } = JSON.parse(readFileSync(repoPath(root, `sources/${city}/${proc}/source.json`), "utf8")) as { url?: unknown };
+      if (typeof url === "string" && slug.safeParse(proc).success) map.set(new URL(url).href, proc);
+    } catch { /* not a cached procedure */ }
+  }
+  return map;
+}
+
+export function withCachedSlugs<T extends { proc: string; url: string }>(entries: T[], cached: Map<string, string>): T[] {
+  const reused = entries.map((entry) => ({ ...entry, proc: cached.get(entry.url) ?? entry.proc }));
+  // A URL-derived slug must not collide with a reused one for a different page.
+  const taken = new Set(reused.filter((e) => cached.has(e.url)).map((e) => e.proc));
+  return reused.map((e) => !cached.has(e.url) && taken.has(e.proc) ? { ...e, proc: `${e.proc}-new` } : e);
 }
 
 export function startConsole(root: string, port = 3300) {
@@ -120,10 +147,23 @@ export function startConsole(root: string, port = 3300) {
         return send(res, 200, { cities: cities(), runs: runs(),
           logs: Object.fromEntries([...logs].map(([city, lines]) => [city, lines.slice(-40)])) });
       }
+      if (req.method === "POST" && url.pathname === "/api/locate") {
+        // City name + country in; the factory finds the official site and its procedure guides itself.
+        const body = await readBody(req) as { name?: unknown; country?: unknown };
+        if (typeof body?.name !== "string" || typeof body?.country !== "string" || body.name.length > 60 || body.country.length > 40) {
+          return send(res, 400, { error: "name and country required / 都市名と国が必要です" });
+        }
+        const located = await locateCity(body.name, body.country);
+        const entries = withCachedSlugs(await catalog(located.guides[0].url).catch(() => []), cachedSlugs(root, located.city));
+        for (const entry of entries) offered.set(entry.url, entry.proc);
+        return send(res, 200, { ...located, entries });
+      }
       if (req.method === "POST" && url.pathname === "/api/catalog") {
-        const body = await readBody(req) as { url?: unknown };
+        const body = await readBody(req) as { url?: unknown; city?: unknown };
         if (typeof body?.url !== "string") return send(res, 400, { error: "url required" });
-        const entries = await catalog(officialUrl(body.url).href);
+        const found = await catalog(officialUrl(body.url).href);
+        const entries = typeof body.city === "string" && slug.safeParse(body.city).success
+          ? withCachedSlugs(found, cachedSlugs(root, body.city)) : found;
         for (const entry of entries) offered.set(entry.url, entry.proc);
         return send(res, 200, { entries });
       }

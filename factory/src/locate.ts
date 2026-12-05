@@ -1,0 +1,99 @@
+import { load } from "cheerio";
+import { officialUrl } from "./sources.ts";
+
+export type LocatedCity = {
+  city: string; home: string; name: { en?: string; ja?: string };
+  guides: { title: string; url: string }[];
+};
+
+const prefectures = ["tokyo", "osaka", "kyoto", "kanagawa", "saitama", "chiba", "aichi", "hyogo", "fukuoka", "hokkaido",
+  "miyagi", "hiroshima", "shizuoka", "ibaraki", "nara", "okinawa"];
+const states = ["ma", "ny", "ca", "tx", "il", "wa", "pa", "fl", "oh", "ga", "nc", "mi", "va", "co", "or", "az"];
+
+const guideWords = /引っ越し|転入|届出|手続|くらし|暮らし|子育て|妊娠|出産|開業|創業|税|ライフイベント|\bmoving\b|permit|licen[cs]e|\bservices?\b|residents?|\bapply\b|life events?/i;
+
+export function citySlug(name: string): string {
+  return name.normalize("NFKC").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+function candidates(slug: string, country: string): string[] {
+  const compact = slug.replaceAll("-", "");
+  if (/^(japan|jp|日本)$/i.test(country.trim())) {
+    return [
+      `https://www.city.${compact}.lg.jp/`, `https://www.${compact}.lg.jp/`,
+      ...prefectures.map((pref) => `https://www.city.${compact}.${pref}.jp/`),
+    ];
+  }
+  if (/^(united states|usa?|us|america)$/i.test(country.trim())) {
+    return [`https://www.${compact}.gov/`, `https://${compact}.gov/`, ...states.map((st) => `https://www.${compact}${st}.gov/`)];
+  }
+  throw new Error(`Unsupported country / 未対応の国: ${country}`);
+}
+
+/**
+ * The factory's first step from just a city name and country: guess the official home page by the government's
+ * own naming patterns, keep the first one that answers on an official domain and names the city, then pick the
+ * pages on it that look like procedure guides. Nothing here is trusted until discover/G1 cite it.
+ */
+export async function locateCity(name: string, country: string, fetcher: typeof fetch = fetch): Promise<LocatedCity> {
+  const slug = citySlug(name);
+  if (!slug) throw new Error("Enter the city name in Latin letters / 都市名をローマ字で入力してください");
+  const tried: string[] = [];
+  for (const candidate of candidates(slug, country)) {
+    let response: Response;
+    try {
+      response = await fetcher(candidate, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
+    } catch {
+      tried.push(candidate);
+      continue;
+    }
+    let final: URL;
+    try {
+      final = officialUrl(response.url || candidate);
+    } catch {
+      await response.body?.cancel();
+      tried.push(candidate);
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      tried.push(candidate);
+      continue;
+    }
+    const html = await response.text();
+    const $ = load(html);
+    const text = `${$("title").text()} ${$('meta[property="og:site_name"]').attr("content") ?? ""} ${$("img[alt]").map((_, el) => el.attribs.alt).get().join(" ")} ${$("body").text()}`;
+    if (!text.toLowerCase().includes(slug.replaceAll("-", " ")) && !text.toLowerCase().includes(slug.replaceAll("-", ""))) {
+      tried.push(candidate);
+      continue;
+    }
+    const ja = $("title").text().match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{1,8}[都道府県市区町村]/u)?.[0];
+    const rawEn = text.match(new RegExp(`\\b(?:City of ${name}|${name} City)\\b`, "i"))?.[0];
+    const en = rawEn && (rawEn === rawEn.toUpperCase() ? rawEn.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/ Of /g, " of ") : rawEn);
+    $("script, style, noscript").remove();
+    const guides = new Map<string, { title: string; url: string; rank: number }>();
+    $("a[href]").each((_, a) => {
+      const title = $(a).text().replace(/\s+/g, " ").trim();
+      let url: URL;
+      try {
+        url = officialUrl(new URL(a.attribs.href, final));
+      } catch {
+        return;
+      }
+      url.hash = "";
+      if (url.hostname !== final.hostname || url.pathname === "/" || title.length < 2 || title.length > 40) return;
+      if (!guideWords.test(title) && !guideWords.test(url.pathname)) return;
+      // City life-event guides list the procedures for one situation; rank them first.
+      const rank = (/\/(contents\/case|life|lifeevent|kurashi)\b/i.test(url.pathname) ? 0 : 2)
+        - (/引っ越し|\bmoving\b|life event|ライフイベント/i.test(title) ? 1 : 0);
+      const prior = guides.get(url.href);
+      if (!prior || rank < prior.rank) guides.set(url.href, { title, url: url.href, rank });
+    });
+    const ranked = [...guides.values()].sort((a, b) => a.rank - b.rank).slice(0, 8).map(({ title, url }) => ({ title, url }));
+    return {
+      city: slug, home: final.href, name: { ...(en ? { en } : {}), ...(ja ? { ja } : {}) },
+      guides: ranked.length ? ranked : [{ title: ja ?? en ?? name, url: final.href }],
+    };
+  }
+  throw new Error(`No official site found for ${name} (${country}). Tried ${tried.length} official addresses / 公式サイトが見つかりません`);
+}
