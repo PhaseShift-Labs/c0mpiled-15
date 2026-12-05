@@ -50,7 +50,7 @@ const T = {
     whatStep: "What this step does", result: "Result", technical: "Technical detail", schema: "View schema", procedure: "Procedure", theme: "Theme",
     stages: {
       discover: ["Found the official sources", "Saves the official page and its forms with fingerprints, so every quote can be checked later."],
-      author: ["Wrote the tests", "A separate model writes a visible test set and a hidden validation set of resident questions from the sources, before the schema exists. The compiler never sees the hidden set."],
+      author: ["Wrote the tests", "A separate model writes a visible test set and a hidden validation set of resident questions from the official sources alone, at the same time as the schema, without ever seeing it. The compiler never sees the hidden set."],
       compile: ["Built the schema", "Fields, documents, rules and deadlines, each quoting the official source word for word."],
       gate: ["Tested the app", "A browser asks the test questions like a resident and checks each decision and citation."],
       repair: ["Fixed what tests caught", "Rebuilds the schema from failure categories only, and keeps the fix only if the score doesn't drop."],
@@ -75,7 +75,7 @@ const T = {
     whatStep: "この工程", result: "結果", technical: "技術的な詳細", schema: "スキーマを見る", procedure: "手続き", theme: "表示",
     stages: {
       discover: ["公式資料を収集", "公式ページと様式を指紋（ハッシュ）付きで保存し、あとで全引用を照合できるようにします。"],
-      author: ["テストを作成", "別のモデルが資料だけから、公開テストと非公開の検証用テストを作ります。スキーマより先に作り、非公開分はコンパイラに見せません。"],
+      author: ["テストを作成", "別のモデルが資料だけから、公開テストと非公開の検証用テストを作ります。スキーマと同時に、スキーマを見ずに作ります。非公開分はコンパイラに見せません。"],
       compile: ["スキーマを構築", "入力項目・書類・ルール・期限。すべてに公式資料の原文どおりの引用が付きます。"],
       gate: ["アプリを検証", "ブラウザが住民の立場でテストの質問をし、判定と引用を確認します。"],
       repair: ["検証結果から修復", "失敗の分類だけからスキーマを作り直し、スコアが下がらない場合だけ採用します。"],

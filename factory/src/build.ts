@@ -15,8 +15,8 @@ export type BuildStep = { id: string; stage: string; ok: boolean; detail: string
 export type BuildEvent = { at: string; id: string; stage: string; status: "started" | "passed" | "failed"; detail?: string };
 
 /**
- * One factory run for a city: for each official procedure page, discover → author private tests (before compiling,
- * so the compiler can't shape them) → compile with G1. Then assemble the city's app and, when an app is running,
+ * One factory run for a city: for each official procedure page, discover, then author the test sets and compile the
+ * schema with G1 at the same time (the author reads only the sources, never the schema, so neither can shape the other). Then assemble the city's app and, when an app is running,
  * gate each procedure and attempt one repair. A procedure that fails a stage is reported and skipped, not hidden.
  */
 export async function build(root: string, city: string, procedures: { proc: string; url: string }[], deps: {
@@ -62,23 +62,28 @@ export async function build(root: string, city: string, procedures: { proc: stri
       return `${Object.keys(files).length} source file(s); city identity: ${theme ? `${theme.city.en} / ${theme.city.ja}` : themeError}`;
     })) return;
     // The suite is frozen once written; never regenerate it.
-    // Both test sets are frozen once written; never regenerate them. Written before any schema exists.
-    await attempt(id, "author tests", async () => {
-      // The two sets are independent model calls; write them at the same time.
-      const counts = await Promise.all((["visible", "hidden"] as const).map(async (set) => {
-        const kept = existsSync(repoPath(root, testSetPath(id, set)));
-        return `${set} ${kept ? "kept" : await authorTests(root, id, deps.author(), set)}`;
-      }));
-      return `test sets frozen: ${counts.join(" · ")}`;
-    });
-    if (await attempt(id, "compile + G1", async () => {
-      const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => {
-        log(`  ${message.split("\n")[0]}`);
-        // Show the retry on the card while the step is still running.
-        emit({ id, stage: "compile + G1", status: "started", detail: message.split("\n")[0].slice(0, 200) });
-      });
-      return `${verbatim}/${checked} citations verbatim`;
-    })) compiled.push(id);
+    // Both test sets are frozen once written; never regenerate them. Their author reads only the sources, never the schema.
+    // Tests and schema are independent: the test author reads only the official sources and never the schema,
+    // so both run at the same time instead of one after the other.
+    const [, schemaOk] = await Promise.all([
+      attempt(id, "author tests", async () => {
+        // The two sets are independent model calls; write them at the same time.
+        const counts = await Promise.all((["visible", "hidden"] as const).map(async (set) => {
+          const kept = existsSync(repoPath(root, testSetPath(id, set)));
+          return `${set} ${kept ? "kept" : await authorTests(root, id, deps.author(), set)}`;
+        }));
+        return `test sets frozen: ${counts.join(" · ")}`;
+      }),
+      attempt(id, "compile + G1", async () => {
+        const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => {
+          log(`  ${message.split("\n")[0]}`);
+          // Show the retry on the card while the step is still running.
+          emit({ id, stage: "compile + G1", status: "started", detail: message.split("\n")[0].slice(0, 200) });
+        });
+        return `${verbatim}/${checked} citations verbatim`;
+      }),
+    ]);
+    if (schemaOk) compiled.push(id);
   };
   const queue = [...procedures];
   await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {

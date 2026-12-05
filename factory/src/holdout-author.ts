@@ -98,7 +98,7 @@ export function testSetPath(id: string, set: "hidden" | "visible"): string {
 
 /**
  * Write one frozen test set from the official sources only. Both sets are written by the same independent author
- * before any schema exists; the visible set is shown in full (with its evidence quotes), the hidden one only as a score.
+ * without access to any schema; the visible set is shown in full (with its evidence quotes), the hidden one only as a score.
  */
 export async function authorTests(root: string, id: string, model: CompilerModel, set: "hidden" | "visible"): Promise<number> {
   const output = repoPath(root, testSetPath(id, set));
