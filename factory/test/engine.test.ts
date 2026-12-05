@@ -7,12 +7,14 @@ import { PDFDocument } from "pdf-lib";
 import { extractText, getDocumentProxy } from "unpdf";
 import { assemble } from "../src/assemble.ts";
 import { compile } from "../src/compile.ts";
+import { fillPdf, fillableFields } from "../src/forms.ts";
 import { verifyCitations } from "../src/g1.ts";
 import { authorHoldouts } from "../src/holdout-author.ts";
 import { parseCondition } from "../src/rules.ts";
 import { checkBundle, createRuntime } from "../src/runtime.ts";
 import { cachedSources, discover } from "../src/sources.ts";
-import { writeFile } from "../src/storage.ts";
+import { repoRoot, writeFile } from "../src/storage.ts";
+import { requestTypeSchema } from "../src/types.ts";
 import type { RequestType } from "../src/types.ts";
 
 const id = "shibuya/juminhyo-copy";
@@ -147,6 +149,13 @@ test("failed compile never writes a bundle; invalid conditions are not evaluated
   assert.equal(result.findings.length, 1);
 });
 
+test("unstated or variable fees are null rather than an invented zero", () => {
+  const channel = { ...pattern.channels[0], fee_jpy: null };
+  assert.equal(requestTypeSchema.parse({ ...pattern, channels: [channel] }).channels[0].fee_jpy, null);
+  assert.equal(requestTypeSchema.safeParse({ ...pattern, channels: [{ ...channel, fee_jpy: undefined }] }).success, false);
+  assert.equal(requestTypeSchema.safeParse({ ...pattern, channels: [{ ...channel, fee_jpy: -1 }] }).success, false);
+});
+
 test("private author sees only sources, retries unsupported evidence, and freezes its suite", async (t) => {
   const root = scratch(t);
   await mockDiscovery(root);
@@ -198,4 +207,23 @@ test("live Shibuya discovery, fixture compiler response, and CJK fill of the off
   const filled = await createRuntime(root).fillForm(id, { subject_name: "山田花子" });
   const { text } = await extractText(await getDocumentProxy(filled), { mergePages: true });
   assert.match(text, /山田花子/);
+});
+
+test("both official child allowance PDFs accept CJK claimant prefill", {
+  skip: !process.env.FACTORY_PDF_FONT,
+}, async () => {
+  const font = readFileSync(process.env.FACTORY_PDF_FONT!);
+  for (const city of ["shibuya", "shinjuku"]) {
+    const id = `${city}/child-allowance`;
+    const official = `sources/${id}/form.pdf`;
+    assert.deepEqual(await fillableFields(repoRoot, official), ["請求者氏名", "請求者住所"]);
+    const filled = await fillPdf(repoRoot, {
+      ...pattern, id, kind: "benefit",
+      channels: [{ id: "window", fee_jpy: null, online: false, cite: "window" }],
+      form: { pdf: official, fields: { 請求者氏名: "name", 請求者住所: "address" } },
+    }, { name: "山田花子", address: "一丁目一番地" }, font);
+    const { text } = await extractText(await getDocumentProxy(filled), { mergePages: true });
+    assert.match(text, /山田花子/);
+    assert.match(text, /一丁目一番地/);
+  }
 });

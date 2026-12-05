@@ -1,0 +1,22 @@
+{
+  "url": "https://www.city.shibuya.tokyo.jp/kodomo/kodomo-teate-josei/kodomo-teate/jido_t.html",
+  "fetched_at": "2026-12-05T06:57:05.155Z",
+  "sha256": "49cba83007844f6536c4109e48074846eb6e3989b9617c6bd72efb6026ad9bc3",
+  "files": {
+    "page.html": {
+      "url": "https://www.city.shibuya.tokyo.jp/kodomo/kodomo-teate-josei/kodomo-teate/jido_t.html",
+      "fetched_at": "2026-12-05T06:57:05.155Z",
+      "sha256": "49cba83007844f6536c4109e48074846eb6e3989b9617c6bd72efb6026ad9bc3"
+    },
+    "form.pdf": {
+      "url": "https://files.city.shibuya.tokyo.jp/assets/12995aba8b194961be709ba879857f70/d7cc14ddf8434574b993e649290a96c2/jidouteate_ninnteiseikyuusyo%20.pdf",
+      "fetched_at": "2026-12-05T06:57:05.156Z",
+      "sha256": "c26ae12b69556ac7d835fdd756197062f469f67cd8cb067304e3b834a1be772e"
+    },
+    "form-2.pdf": {
+      "url": "https://files.city.shibuya.tokyo.jp/assets/12995aba8b194961be709ba879857f70/e2d10a8e3e164624a2ed500a99072234/jidouteate_gakukaitei.pdf",
+      "fetched_at": "2026-12-05T06:57:05.157Z",
+      "sha256": "42c5541e3ae5e3a2360cc231d026b096bc30f0104aac8fa6b0ece1cd7571b179"
+    }
+  }
+}

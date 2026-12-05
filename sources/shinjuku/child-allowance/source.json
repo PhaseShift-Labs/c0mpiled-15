@@ -1,0 +1,22 @@
+{
+  "url": "https://www.city.shinjuku.lg.jp/kodomo/file03_04_00004.html",
+  "fetched_at": "2026-12-05T07:02:14.231Z",
+  "sha256": "6f215dd598c623358bf40dccab2a9c518c23fc367a6d385669ab4dcd603b7f4b",
+  "files": {
+    "page.html": {
+      "url": "https://www.city.shinjuku.lg.jp/kodomo/file03_04_00004.html",
+      "fetched_at": "2026-12-05T07:02:14.231Z",
+      "sha256": "6f215dd598c623358bf40dccab2a9c518c23fc367a6d385669ab4dcd603b7f4b"
+    },
+    "form.pdf": {
+      "url": "https://www.city.shinjuku.lg.jp/content/000342101.pdf",
+      "fetched_at": "2026-12-05T07:02:14.234Z",
+      "sha256": "71c6820726c5d18800d2e38ca06ee945180d312e7d337b257503382fe46162d7"
+    },
+    "form-2.pdf": {
+      "url": "https://www.city.shinjuku.lg.jp/content/000027990.pdf",
+      "fetched_at": "2026-12-05T07:02:14.235Z",
+      "sha256": "8f94ef4740b78b0c87cb0f51833ef93f7bef3443c5a1955db1ba7762b5495e6a"
+    }
+  }
+}

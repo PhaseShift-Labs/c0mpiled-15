@@ -17,7 +17,7 @@ export const requestTypeSchema = z.object({
   title: localized,
   department: z.object({ name: localized, phone: text, cite: text }),
   channels: z.array(z.object({
-    id: slug, fee_jpy: z.number().int().nonnegative(), online: z.boolean(), cite: text,
+    id: slug, fee_jpy: z.number().int().nonnegative().nullable(), online: z.boolean(), cite: text,
   })).nonempty(),
   intake: z.array(z.object({
     key: text, type: inputType, options: z.array(text).nonempty().optional(),

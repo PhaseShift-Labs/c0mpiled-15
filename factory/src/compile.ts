@@ -25,6 +25,10 @@ export async function compile(root: string, id: string, model: CompilerModel, on
     .map(async (path) => [path, await fillableFields(root, path)] as const)));
   const prompt = `Compile the procedure ${id}, version ${version}, effective_from ${date}.
 Use the supplied source text only. If something is not supported, omit it; never invent a fee or requirement.
+For each channel, fee_jpy is a fixed application fee in Japanese yen only when explicit. Use null if unstated,
+variable, or denominated in another currency, and zero only when explicitly free. Do not exchange currencies.
+Put verified fee conditions and amounts in their original currency in cited rule explanations. Never put a benefit
+payment amount in fee_jpy. Do not request account numbers or national ID numbers as demo intake facts.
 Use bilingual labels and explanations. Use snake_case keys for facts and documents, and kebab-case channel ids.
 Make intake fields required only if needed for all cases covered by your rules. Treat document keys as boolean facts
 (true means provided). A rule condition must be "always" or use intake keys in comparisons, e.g.
@@ -32,8 +36,8 @@ Make intake fields required only if needed for all cases covered by your rules. 
 without parentheses. Use full, specific verbatim clauses for citations, at least four CJK characters in Japanese.
 Cite everything in department, channels, intake, documents and rules. Do not cite a heading alone for a fee or
 requirement. Optionally set form.pdf to a path in the fillable PDF field map below, and map only those
-labels to cited intake keys. For flat Shibuya PDFs these fields refer to the subject in section 1,
-not the applicant's signature in section 3. Leave signatures and unverified layouts blank.
+labels to cited intake keys. Use the enclosing label to distinguish the applicant from the subject or spouse.
+Leave signatures and unverified layouts blank.
 
 Fillable PDF field names (JSON path-to-names map):
 ${JSON.stringify(Object.fromEntries(formFields))}

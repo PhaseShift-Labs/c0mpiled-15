@@ -21,7 +21,7 @@ function safeSnapshot(html: string): string {
       if (/^on/i.test(name)) $(el).removeAttr(name);
     }
   });
-  return $.html();
+  return $.html().replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "");
 }
 
 export function normalizeQuote(text: string): string {
