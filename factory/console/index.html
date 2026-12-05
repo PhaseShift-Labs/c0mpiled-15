@@ -40,6 +40,11 @@ const T = {
     city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
     cityName: "City", cityHint: "e.g. Shibuya, 仙台, London", choose: "Which one did you mean?", govBadge: "Official government domain",
     noProcedures: "No procedure pages found on this guide. Try another guide above.",
+    goal: "What's happening? (optional)", goalHint: "e.g. moving in / having a child / 引っ越し",
+    exploring: (v, f) => `Exploring the official site… ${v} page${v === 1 ? "" : "s"} read · ${f} procedure${f === 1 ? "" : "s"} found`,
+    explored: (v, f) => `Explored ${v} page${v === 1 ? "" : "s"} · ${f} procedure${f === 1 ? "" : "s"} found`,
+    exploreAgain: "Explore again", exploreFailed: "Exploring stopped:", orGuide: "Or pick a guide page",
+    startApp: "Start the app", appStarting: "Starting the app…", appStartFailed: "The app didn't start:",
     notGov: "Not on a government domain — the factory can't use it as official evidence yet", notFound: (q) => `Couldn't find an official site for ${q}. Try adding the country (e.g. "London, Canada").`,
     locateHint: "Reads official government sites only.",
     find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select all", clear: "Clear", likely: (n) => `${n} likely procedure${n === 1 ? "" : "s"} selected`, otherPages: (n) => `Other pages on this guide (${n})`, noLikely: "This page lists advice and news rather than procedures. Try another guide above.", officialPage: "Official page", more: "Options",
@@ -78,6 +83,11 @@ const T = {
     city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
     cityName: "自治体", cityHint: "例: 渋谷、仙台、London", choose: "どちらの自治体ですか？", govBadge: "政府のドメイン",
     noProcedures: "この案内ページには手続きのページが見つかりませんでした。上で別の案内ページを選んでください。",
+    goal: "どんなことがありましたか？（任意）", goalHint: "例: 引っ越し、出産、moving in",
+    exploring: (v, f) => `公式サイトを探索中… ${v}ページ確認 · 手続き${f}件`,
+    explored: (v, f) => `${v}ページを確認 · 手続き${f}件`,
+    exploreAgain: "もう一度探索", exploreFailed: "探索が止まりました:", orGuide: "案内ページから選ぶ",
+    startApp: "アプリを起動", appStarting: "アプリを起動中…", appStartFailed: "アプリを起動できませんでした:",
     notGov: "行政専用ドメインではないため、公式資料として使えません", notFound: (q) => `${q}の公式サイトが見つかりませんでした。国名も入れてみてください（例: "London, Canada"）。`,
     locateHint: "公式の行政サイトだけを読み取ります。",
     find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "すべて選択", clear: "クリア", likely: (n) => `手続きと思われる${n}件を選択済み`, otherPages: (n) => `この案内ページのその他のリンク（${n}件）`, noLikely: "このページは手続きではなく案内やお知らせの一覧です。上で別の案内ページを選んでください。", officialPage: "公式ページ", more: "オプション",
@@ -421,11 +431,15 @@ function App() {
   const [gates, setGates] = useState(false);
   const [fast, setFast] = useState(true);
   const [guideUrl, setGuideUrl] = useState(null);
+  const [goal, setGoal] = useState("");
+  // The exploration whose results were last placed in the list, so a finished one is applied once.
+  const appliedExplore = useRef("");
+  const [appInfo, setAppInfo] = useState({});
   // Pre-tick the entries triage marked as real procedures (up to 12); the operator can change the selection.
   // One procedure row: tick to build, link to its official page (the link never toggles the box).
   const pickRow = (e) => html`<div className="pick" key=${e.url}>
         <label className="pick-main"><input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.size < 24 && next.add(e.url); setPicked(next); }} />
-        <span>${e.title}</span></label>
+        <span>${e.title}${(e.life_event || e.reason) && html`<small className="pick-why" title=${e.evidence ? `“${e.evidence}”` : ""}>${e.life_event && e.life_event !== "other" ? html`<span className="chip">${humanise(e.life_event)}</span>` : ""}${e.reason ?? ""}</small>`}</span></label>
         <a className="pick-link" href=${e.url} target="_blank" rel="noopener" title=${t.officialPage} aria-label=${`${t.officialPage}: ${e.title}`} onClick=${(ev) => ev.stopPropagation()}><${Icon} name="ext" /></a></div>`;
   const preselect = (list) => new Set((list ?? []).filter((e) => e.likely).slice(0, 12).map((e) => e.url));
   const [error, setError] = useState("");
@@ -463,6 +477,19 @@ function App() {
   }, [theme]);
   const refresh = useCallback(() => fetch("/api/state").then((r) => r.json()).then(setState).catch(() => {}), []);
   useEffect(() => { refresh(); const id = setInterval(refresh, 1500); return () => clearInterval(id); }, [refresh]);
+  // The selected city's site exploration, streamed from the server; when it finishes, its procedures (all pre-ticked)
+  // replace the guide-page list once.
+  const exploring = located && state.explore?.[city]?.home === located.home ? state.explore[city] : undefined;
+  useEffect(() => {
+    if (!exploring || exploring.running || !exploring.procedures) return;
+    const key = `${exploring.city}@${exploring.started}`;
+    if (appliedExplore.current === key) return;
+    appliedExplore.current = key;
+    if (exploring.procedures.length) {
+      setEntries(exploring.procedures);
+      setPicked(new Set(exploring.procedures.slice(0, 24).map((e) => e.url)));
+    }
+  }, [exploring?.running, exploring?.started]);
 
   const run = runDir ? state.runs.find((r) => r.dir === runDir)
     : follow ? state.runs.find((r) => r.city === follow.city && Date.parse(r.events[0]?.at ?? "") >= follow.since - 5_000)
@@ -593,6 +620,15 @@ function App() {
     // The slug is for the API and builds; the field keeps what the person typed, tidied up.
     setLocated(body); setCandidates([]); setGuideUrl(null); setCity(body.city); setEntries(body.entries); setPicked(preselect(body.entries));
     setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
+    // The explorer is the default way to find procedures; the guide picker stays as a fallback.
+    startExplore(body.city, body.home);
+  }
+  async function startExplore(cityId = city, home = located?.home) {
+    if (!cityId || !home) return;
+    const r = await fetch("/api/explore", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ city: cityId, home, goal: goal.trim() || undefined }) });
+    if (!r.ok && r.status !== 409) setError((await r.json().catch(() => ({}))).error ?? "");
+    setTimeout(refresh, 300);
   }
   async function locate() {
     const query = titleCase(cityName.trim());
@@ -654,7 +690,7 @@ function App() {
     if (view !== "live" || !summary?.city || !appUrl) { setServing(false); return; }
     let stop = false;
     const check = () => fetch(`/api/app-status?city=${encodeURIComponent(summary.city)}`).then((r) => r.json())
-      .then((b) => { if (!stop) setServing(!!b.serving); }).catch(() => { if (!stop) setServing(false); });
+      .then((b) => { if (!stop) { setServing(!!b.serving); setAppInfo(b); } }).catch(() => { if (!stop) setServing(false); });
     check();
     const id = setInterval(check, 2500);
     return () => { stop = true; clearInterval(id); };
@@ -730,12 +766,25 @@ function App() {
           : html`<p className="hint">${t.notGov}</p>`}
       </div>`)}</div>`}
     ${located && html`<div className="found">${t.site}: <a href=${located.home} target="_blank" rel="noopener"><b>${(lang === "ja" ? located.name?.ja ?? located.name?.en : located.name?.en ?? located.name?.ja) ?? located.home}</b></a></div>
-      ${located.guides.length > 1 && html`<label className="field"><span>${t.guide}</span>
+      <label className="field"><span>${t.goal}</span><input id="goal" type="text" value=${goal} placeholder=${t.goalHint}
+        onInput=${(e) => setGoal(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") startExplore(); }} /></label>
+      ${exploring && html`<div className="explore-status" role="status">
+        ${exploring.running && html`<span className="dot started"></span>`}
+        <span>${exploring.running ? t.exploring(exploring.visited, exploring.found) : t.explored(exploring.visited, exploring.found)}</span>
+        ${!exploring.running && html`<button className="btn soft" onClick=${() => startExplore()}>${t.exploreAgain}</button>`}</div>
+        ${exploring.error && html`<p className="err">${t.exploreFailed} ${exploring.error}</p>`}
+        ${exploring.running && html`<ol className="explore-log">${[...exploring.events].reverse().slice(0, 8).map((e, i) => html`<li key=${i} className=${e.kind}>
+          <span className="k">${e.kind === "found" ? "✓" : e.kind === "skip" ? "–" : "·"}</span>
+          <span>${e.title ?? decodeURI(new URL(e.url).pathname)}</span></li>`)}</ol>`}`}
+      ${!exploring && html`<div className="row"><button className="btn soft block" onClick=${() => startExplore()}>${t.exploreAgain}</button></div>`}
+      <details className="more"><summary>${t.orGuide}</summary>
+      ${located.guides.length > 0 && html`<label className="field"><span>${t.guide}</span>
         <select id="guide" onChange=${(e) => { setGuideUrl(e.target.value); chooseGuide(e.target.value); }}>
           ${located.guides.map((g) => html`<option key=${g.url} value=${g.url}>${g.title}</option>`)}
         </select></label>
-        <a className="hint guide-link" href=${guideUrl ?? located.guides[0].url} target="_blank" rel="noopener">${t.officialPage} <${Icon} name="ext" /></a>`}`}
-    ${located && !locating && entries.length === 0 && html`<p className="hint" role="status">${t.noProcedures}</p>`}
+        <a className="hint guide-link" href=${guideUrl ?? located.guides[0].url} target="_blank" rel="noopener">${t.officialPage} <${Icon} name="ext" /></a>`}
+      </details>`}
+    ${located && !locating && !exploring?.running && entries.length === 0 && html`<p className="hint" role="status">${t.noProcedures}</p>`}
     ${entries.length > 0 && html`<div className="row between" style=${{ marginTop: 20 }}><h2 style=${{ margin: 0 }}>${t.pick} (${picked.size})</h2>
         <span className="row" style=${{ gap: 6, margin: 0 }}>
           <button className="btn" onClick=${() => setPicked(new Set(entries.slice(0, 24).map((e) => e.url)))}>${t.pickAll}</button>
@@ -784,7 +833,13 @@ function App() {
         ${!appUrl ? html`<div className="live-wait"><p>${t.liveNoApp}</p></div>`
           : serving ? html`<iframe key=${frameKey} className="live-frame" title=${t.viewLive} src=${`${appUrl.origin}/?lang=${lang}`}
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>`
-          : html`<div className="live-wait"><div className="skel"><i></i><i></i><i></i><i></i></div><p>${t.liveWaiting}</p></div>`}
+          : html`<div className="live-wait"><div className="skel"><i></i><i></i><i></i><i></i></div>
+              <p>${appInfo.starting ? t.appStarting : headline.assembled ? "" : t.liveWaiting}</p>
+              ${headline.assembled && !appInfo.starting && html`<button className="btn primary" onClick=${async () => {
+                setAppInfo({ starting: true });
+                await fetch("/api/app/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ city: summary.city }) });
+              }}>${t.startApp}</button>`}
+              ${appInfo.error && html`<p className="err">${t.appStartFailed} ${appInfo.error}</p>`}</div>`}
         ${appUrl && html`<div className="live-badge" role="status">${!summary.end && html`<span className="dot started"></span>`}${t.liveSoFar(procsSoFar, !!summary.end)}</div>`}
       </div>` : html`<div className="flow" ref=${flowBox}>
         <${ReactFlow} key=${layoutKey} nodes=${graph.nodes} edges=${graph.edges} nodeTypes=${nodeTypes} onInit=${(inst) => { flow.current = inst; }}

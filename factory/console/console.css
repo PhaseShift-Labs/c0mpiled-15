@@ -322,3 +322,13 @@ ul.fixes li + li { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .skel i, .dot.started { animation: none; } }
 @media (max-width: 1100px) { .activity { position: relative; left: 0; right: 0; bottom: 0; margin: 12px; } .act { grid-template-columns: 60px 14px 1fr; } .act .who { display: none; } }
 #stage .flow { bottom: 60px; }
+
+/* Site exploration: live status, a short log of pages read, and why each found page counts as a procedure. */
+.explore-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; }
+.explore-status .btn { margin-left: auto; }
+.explore-log { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12px; color: var(--text-3); max-height: 150px; overflow: hidden; }
+.explore-log li { display: flex; gap: 6px; padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.explore-log li.found { color: var(--text); }
+.explore-log .k { width: 12px; flex: none; text-align: center; }
+.pick-why { display: block; margin-top: 2px; font-size: 12px; color: var(--text-3); line-height: 1.4; }
+.pick-why .chip { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; background: rgba(var(--ink), .08); color: var(--text-2); font-size: 11px; }

@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { amendSources } from "./amend.ts";
 import { assemble } from "./assemble.ts";
 import { catalog } from "./catalog.ts";
+import { ensureCityApp } from "./city-app.ts";
+import { explore, type ExploreEvent } from "./explore.ts";
 import { triageProcedures } from "./triage.ts";
 import { anthropicCompiler } from "./model.ts";
 import { locateCity } from "./locate.ts";
@@ -89,6 +91,26 @@ export function withCachedSlugs<T extends { proc: string; url: string }>(entries
   return reused.map((e) => !cached.has(e.url) && taken.has(e.proc) ? { ...e, proc: `${e.proc}-new` } : e);
 }
 
+/**
+ * The existing city whose discovered official site is this home page's host (www. ignored), so a resolver slug such
+ * as "shibuya-city" maps back to "shibuya" and keeps its cached sources, frozen tests, app address and history.
+ */
+export function existingCityFor(root: string, home: string): string | undefined {
+  const host = (h: string) => h.replace(/^www\./, "");
+  let target: string;
+  try { target = host(new URL(home).hostname); } catch { return undefined; }
+  let dirs: string[] = [];
+  try { dirs = readdirSync(repoPath(root, "bundles"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return undefined; }
+  for (const dir of dirs.sort()) {
+    if (!slug.safeParse(dir).success) continue;
+    try {
+      const { site } = JSON.parse(readFileSync(repoPath(root, `bundles/${dir}/theme.json`), "utf8")) as { site?: unknown };
+      if (typeof site === "string" && host(new URL(site).hostname) === target) return dir;
+    } catch { /* no theme for this city */ }
+  }
+  return undefined;
+}
+
 export function startConsole(root: string, port = 3300) {
   // Catalog results this console has offered: a build may only use procedures picked from them.
   const offered = new Map<string, string>();
@@ -110,6 +132,12 @@ export function startConsole(root: string, port = 3300) {
     triageProcedures(entries, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined);
   const running = new Map<string, ChildProcess>();
   const logs = new Map<string, string[]>();
+  // Site explorations in progress or done (one per city), streamed to the page through /api/state.
+  type Exploration = { city: string; home: string; goal?: string; running: boolean; visited: number; found: number;
+    events: (ExploreEvent & { at: string })[]; procedures?: unknown[]; error?: string; started: string };
+  const explorations = new Map<string, Exploration>();
+  // City apps the console was asked to start (Live app → "Start the app"); never blocks anything else.
+  const appStarts = new Map<string, { starting: boolean; error?: string }>();
 
   function cities() {
     const runtime = createRuntime(root);
@@ -229,22 +257,75 @@ export function startConsole(root: string, port = 3300) {
         return send(res, 200, { bundle: runtime.getRequestType(id), report: runtime.latestReport(id) });
       }
       if (req.method === "GET" && url.pathname === "/api/app-status") {
-        // Is this city's app answering yet? Only the loopback URLs the console already knows are ever probed.
+        // Is THIS city's app answering? Its /api/health marker must name the city (never follow a redirect); only
+        // loopback URLs the console already knows are probed. Works for runs that started before live preview.
         const city = slug.parse(url.searchParams.get("city"));
         const target = appUrlFor(city);
         let serving = false;
+        let procedures: string[] = [];
         try {
-          const app = new URL(target ?? "");
+          const app = new URL(target);
           if (app.protocol === "http:" && ["127.0.0.1", "localhost"].includes(app.hostname)) {
-            const probe = await fetch(new URL("/?lang=en", app), { redirect: "manual", signal: AbortSignal.timeout(2_000) });
-            await probe.body?.cancel();
-            serving = probe.ok;
+            const probe = await fetch(new URL("/api/health", app), { redirect: "manual", signal: AbortSignal.timeout(2_000) });
+            if (probe.ok) {
+              const health = await probe.json() as { app?: unknown; city?: unknown; procedures?: unknown };
+              serving = health.app === "cityagent" && health.city === city;
+              if (serving && Array.isArray(health.procedures)) procedures = health.procedures.filter((p): p is string => typeof p === "string");
+            } else await probe.body?.cancel();
           }
         } catch { serving = false; }
-        return send(res, 200, { serving });
+        return send(res, 200, { serving, url: target, procedures, ...appStarts.get(city) });
+      }
+      if (req.method === "POST" && url.pathname === "/api/app/start") {
+        // Start this city's app for the live view (same verified launcher as builds); answers at once, never blocks.
+        const body = await readBody(req) as { city?: unknown };
+        const city = slug.parse(body?.city);
+        if (!appStarts.get(city)?.starting) {
+          appStarts.set(city, { starting: true });
+          ensureCityApp(root, city, appUrlFor(city), { keep: true })
+            .then(() => appStarts.set(city, { starting: false }))
+            .catch((error) => appStarts.set(city, { starting: false,
+              error: (error instanceof Error ? error.message.split("\n")[0] : String(error)).slice(0, 200) }));
+        }
+        return send(res, 202, { starting: true, city, url: appUrlFor(city) });
+      }
+      if (req.method === "POST" && url.pathname === "/api/explore") {
+        // Explore the city's official site for its resident procedures (bounded; government domain only).
+        const body = await readBody(req) as { city?: unknown; home?: unknown; goal?: unknown };
+        const city = slug.parse(body?.city);
+        if (typeof body?.home !== "string") return send(res, 400, { error: "home required" });
+        const home = officialUrl(body.home).href;
+        // Only a home page this console resolved for this city, or the city's own discovered site.
+        const known = [...resolved.values()].some((c) => c.home === home && c.slug === city) ||
+          (() => { try { return new URL(createRuntime(root).getTheme(city)?.site ?? "").hostname === new URL(home).hostname; } catch { return false; } })();
+        if (!known) return send(res, 400, { error: "Unknown city site; search again / もう一度検索してください" });
+        if (explorations.get(city)?.running) return send(res, 409, { error: `Already exploring ${city} / 探索中です` });
+        const goal = typeof body.goal === "string" && body.goal.trim() ? body.goal.trim().slice(0, 80) : undefined;
+        const state: Exploration = { city, home, goal, running: true, visited: 0, found: 0, events: [], started: new Date().toISOString() };
+        explorations.set(city, state);
+        explore(home, {
+          model: process.env.ANTHROPIC_API_KEY ? anthropicCompiler({ fast: true }) : undefined, goal,
+          onProgress: (event) => {
+            if (event.kind === "visit") state.visited++;
+            if (event.kind === "found") state.found++;
+            state.events.push({ ...event, at: new Date().toISOString() });
+            if (state.events.length > 50) state.events.shift();
+          },
+        }).then((result) => {
+          // Reuse slugs of pages cached before (so their frozen tests are kept); only these can be built.
+          const entries = withCachedSlugs(result.procedures.map((p) => ({ ...p, likely: true })), cachedSlugs(root, city));
+          for (const entry of entries) remember(entry);
+          state.procedures = entries;
+          state.visited = result.visited;
+          state.found = entries.length;
+        }).catch((error) => {
+          state.error = (error instanceof Error ? error.message.split("\n")[0] : String(error)).slice(0, 200);
+        }).finally(() => { state.running = false; });
+        return send(res, 202, { started: true, city });
       }
       if (req.method === "GET" && url.pathname === "/api/state") {
-        return send(res, 200, { cities: cities(), runs: runs(), titles: readTitles(),
+        return send(res, 200, { cities: cities(), runs: runs(), titles: readTitles(), explore: Object.fromEntries(explorations),
+          apps: Object.fromEntries(appStarts),
           logs: Object.fromEntries([...logs].map(([city, lines]) => [city, lines.slice(-40)])) });
       }
       if (req.method === "POST" && url.pathname === "/api/locate") {
@@ -270,7 +351,8 @@ export function startConsole(root: string, port = 3300) {
         if (typeof body?.query !== "string" || !body.query.trim() || body.query.length > 80) {
           return send(res, 400, { error: "city required / 都市名が必要です" });
         }
-        const candidates = await resolveCity(body.query, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined);
+        const candidates = (await resolveCity(body.query, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined))
+          .map((c) => { const existing = existingCityFor(root, c.home); return existing ? { ...c, slug: existing } : c; });
         for (const c of candidates) resolved.set(c.home, c);
         // A single government-domain match goes straight to its procedures; otherwise the person chooses.
         const only = candidates.length === 1 && candidates[0].official === "government-domain";
