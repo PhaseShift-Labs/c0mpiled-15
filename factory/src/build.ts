@@ -3,6 +3,7 @@ import { assemble } from "./assemble.ts";
 import { ensureCityApp } from "./city-app.ts";
 import { compile } from "./compile.ts";
 import { gate } from "./gate.ts";
+import { lessonsFor, proposeFix, recordLesson } from "./fixer.ts";
 import { authorTests, testSetPath } from "./holdout-author.ts";
 import type { CompilerModel } from "./model.ts";
 import { attributableToRules, repair } from "./repair.ts";
@@ -37,6 +38,8 @@ export async function gateThenRepair(ids: string[], steps: {
 
 export async function build(root: string, city: string, procedures: { proc: string; url: string }[], deps: {
   compiler: () => CompilerModel; author: () => CompilerModel;
+  // Proposes how to fix a failed step (a retry hint or a skip with a reason); without it, retry once then skip.
+  fixer?: () => CompilerModel;
   translate?: (name: string, to: "en" | "ja") => Promise<string>; runGates: boolean; log?: (message: string) => void;
   fetcher?: typeof fetch;
   /** Strict order: write and freeze both test sets before compiling the schema (default: both start at once). */
@@ -81,7 +84,8 @@ export async function build(root: string, city: string, procedures: { proc: stri
       step(id, "discover", true, "existing cached snapshot kept");
     } else if (!await attempt(id, "discover", async () => {
       const { files, theme, themeError } = await discover(root, id, url, deps.fetcher ?? fetch, [], deps.translate);
-      return `${Object.keys(files).length} source file(s); city identity: ${theme ? `${theme.city.en} / ${theme.city.ja}` : themeError}`;
+      const fixes = theme?.auto_fixes?.length ? ` · auto-fixed: ${theme.auto_fixes.join("; ")}` : "";
+      return `${Object.keys(files).length} source file(s); city identity: ${theme ? `${theme.city.en} / ${theme.city.ja}` : themeError}${fixes}`;
     })) return;
     // The suite is frozen once written; never regenerate it.
     // Both test sets are frozen once written; never regenerate them. Their author reads only the sources, never the schema.
@@ -93,13 +97,35 @@ export async function build(root: string, city: string, procedures: { proc: stri
       }));
       return `test sets frozen: ${counts.join(" · ")}`;
     });
+    // The schema step fixes itself: on failure a fixer proposes a corrective hint and the step is retried (twice at
+    // most); every outcome becomes a lesson that later compiles receive. If it still fails, this procedure is skipped
+    // with a reason and the rest of the city's app ships. No step ever waits for a person.
     const compileStep = () => attempt(id, "compile + G1", async () => {
-      const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => {
-        log(`  ${message.split("\n")[0]}`);
-        // Show the retry on the card while the step is still running.
-        emit({ id, stage: "compile + G1", status: "started", detail: message.split("\n")[0].slice(0, 200) });
-      });
-      return `${verbatim}/${checked} citations verbatim`;
+      let hint: string | undefined;
+      let lastError = "";
+      for (let attemptNo = 1; attemptNo <= 3; attemptNo++) {
+        try {
+          const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => {
+            log(`  ${message.split("\n")[0]}`);
+            emit({ id, stage: "compile + G1", status: "started", detail: message.split("\n")[0].slice(0, 200) });
+          }, undefined, { hint });
+          if (hint) recordLesson(root, { stage: "compile + G1", error: lastError.slice(0, 300), action: "retry", hint, outcome: "fixed" });
+          return `${verbatim}/${checked} citations verbatim${hint ? ` · auto-fixed after ${attemptNo - 1} retr${attemptNo === 2 ? "y" : "ies"}: ${hint}` : ""}`;
+        } catch (error) {
+          lastError = error instanceof Error ? error.message.split("\n")[0] : String(error);
+          if (hint) recordLesson(root, { stage: "compile + G1", error: lastError.slice(0, 300), action: "retry", hint, outcome: "not_fixed" });
+          if (attemptNo === 3) break;
+          const fix = await proposeFix(deps.fixer?.(), { stage: "compile + G1", id, error: lastError, attempt: attemptNo },
+            lessonsFor(root, "compile + G1"));
+          if (fix.action === "skip") {
+            recordLesson(root, { stage: "compile + G1", error: lastError.slice(0, 300), action: "skip", outcome: "not_fixed" });
+            throw new Error(`Skipped: ${fix.reason}${fix.suggestion ? ` · could improve with: ${fix.suggestion}` : ""}`);
+          }
+          hint = fix.hint;
+          emit({ id, stage: "compile + G1", status: "started", detail: `Auto-fixing: ${hint}`.slice(0, 240) });
+        }
+      }
+      throw new Error(`Skipped after retries: ${lastError}`);
     });
     // Dataflow: each step starts as soon as its inputs exist. Tests and schema both need only the cached sources,
     // so they run at once; the author never sees the schema. testsFirst restores the strict order.

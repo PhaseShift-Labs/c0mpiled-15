@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { lessonsFor } from "./fixer.ts";
 import { fillableFields } from "./forms.ts";
 import { verifyCitations } from "./g1.ts";
 import { toolSchema, type CompilerModel } from "./model.ts";
@@ -13,7 +14,7 @@ import type { GateReport, RequestType } from "./types.ts";
 export type RepairBrief = { previous: RequestType; failures: string };
 
 export async function compile(root: string, id: string, model: CompilerModel, onReject?: (message: string) => void,
-  repair?: RepairBrief) {
+  repair?: RepairBrief, fix?: { hint?: string }) {
   requestId.parse(id);
   const sources = await cachedSources(root, id);
   const path = `bundles/${id}.json`;
@@ -79,6 +80,10 @@ ${JSON.stringify(z.toJSONSchema(requestTypeSchema))}
 
 Sources (JSON path-to-text map, line breaks represent source blocks):
 ${JSON.stringify(Object.fromEntries(sources))}`;
+  // What the factory has learned from earlier failures of this stage, plus a fixer's hint for this retry.
+  const known = lessonsFor(root, "compile + G1");
+  const learned = (known.length ? `\n\nKnown pitfalls from earlier runs (avoid them):\n${known.map((h) => `- ${h}`).join("\n")}` : "") +
+    (fix?.hint ? `\n\nThe previous attempt for this procedure failed. Fix: ${fix.hint}` : "");
   const repairNote = repair ? `
 
 REPAIR. The previous version below failed hidden acceptance tests. You only see aggregate failure categories
@@ -94,8 +99,8 @@ ${JSON.stringify(repair.previous)}` : "";
   for (let attempt = 1; attempt <= 2; attempt++) {
     // Structured output when available: the model fills one tool whose input schema is the procedure schema.
     const reply = model.generateJson
-      ? await model.generateJson(prompt + repairNote + feedback, "procedure_schema", toolSchema(requestTypeSchema))
-      : await model.generate(prompt + repairNote + feedback);
+      ? await model.generateJson(prompt + learned + repairNote + feedback, "procedure_schema", toolSchema(requestTypeSchema))
+      : await model.generate(prompt + learned + repairNote + feedback);
     let result;
     try {
       const json = JSON.parse(reply);

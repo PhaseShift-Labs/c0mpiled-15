@@ -141,6 +141,9 @@ export const cityThemeSchema = z.object({
   // official: on the city's own site; translated: a model translation; fallback: the other language's name or the
   // page title, because nothing better was found; operator: set by a person in the factory console.
   name_source: z.object({ en: nameSource, ja: nameSource }).optional(),
+  // What discovery had to work around and how (e.g. "Emblem not found in the page header → used the site's app icon"),
+  // shown in the console next to an Edit action.
+  auto_fixes: z.array(z.string().max(200)).max(10).optional(),
 });
 
 export type RequestType = z.infer<typeof requestTypeSchema>;

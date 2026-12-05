@@ -110,7 +110,8 @@ async function main() {
       return { proc: arg.slice(0, at), url: arg.slice(at + 1) };
     });
     const steps = await build(repoRoot, city, procedures,
-      { compiler: () => anthropicCompiler({ fast }), author: anthropicHoldoutAuthor, translate, runGates, testsFirst });
+      { compiler: () => anthropicCompiler({ fast }), author: anthropicHoldoutAuthor, fixer: () => anthropicCompiler({ fast: true }),
+        translate, runGates, testsFirst });
     const failed = steps.filter((s) => !s.ok).length;
     console.log(`Build / ビルド: ${steps.length - failed}/${steps.length} steps passed / ステップ成功`);
     if (failed) process.exitCode = 1;

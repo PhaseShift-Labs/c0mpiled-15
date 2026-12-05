@@ -224,3 +224,43 @@ test("by default tests and schema start together; --tests-first freezes the test
   await build(strict, "testville", procedures, { compiler, author: checkingAuthor, runGates: false, log: () => {}, testsFirst: true });
   assert.ok(timeline.lastIndexOf("author:end") < timeline.indexOf("compile:start"), `strict: ${timeline.join(", ")}`);
 });
+
+test("a failed schema step fixes itself with a hint and a lesson; a skipped procedure never blocks the city's app", async (t) => {
+  const dir = root(t);
+  writeJson(dir, "bundles/testville/theme.json", { city: { en: "Testville City", ja: "テスト市" }, colors: { primary: "#1871bd", accent: "#1871bd" },
+    site: "https://www.city.example.lg.jp/", primary_lang: "ja", name_source: { en: "official", ja: "official" } });
+  writeFile(dir, "app/COMPONENTS.md", "fixture");
+  const procedures = ["good", "flaky", "advice"].map((p) => ({ proc: p, url: `https://www.city.example.lg.jp/${p}.html` }));
+  for (const { proc } of procedures) {
+    const id = `testville/${proc}`;
+    cache(dir, id);
+    writeFile(dir, `tests/${id}.jsonl`, "{}\n");
+    writeFile(dir, `holdouts/${id}.jsonl`, "{}\n");
+  }
+  const compiler = (): CompilerModel => ({
+    generate: async () => { throw new Error("unused"); },
+    generateJson: async (prompt) => {
+      const id = prompt.match(/procedure (testville\/\w+)/)![1];
+      // "flaky" only succeeds once the fixer's hint is in the prompt; "advice" never compiles.
+      if (id.endsWith("/flaky") && !prompt.includes("Fix: Cite full clauses")) return "{}";
+      if (id.endsWith("/advice")) return "{}";
+      return JSON.stringify(bundleFor(id));
+    },
+  });
+  const fixer = (): CompilerModel => ({
+    generate: async (prompt) => prompt.includes("testville/advice")
+      ? '{"action":"skip","reason":"This page is advice, not a procedure.","suggestion":"Link the official form page."}'
+      : '{"action":"retry","hint":"Cite full clauses from the page for every field."}',
+  });
+  const never = () => ({ generate: async () => { throw new Error("tests are kept"); } });
+  const steps = await build(dir, "testville", procedures, { compiler, author: never, fixer, runGates: false, log: () => {} });
+  const compileOf = (p: string) => steps.find((s) => s.id === `testville/${p}` && s.stage === "compile + G1")!;
+  assert.equal(compileOf("good").ok, true);
+  assert.equal(compileOf("flaky").ok, true, "the hint fixed it");
+  assert.match(compileOf("flaky").detail, /auto-fixed after 1 retry/);
+  assert.equal(compileOf("advice").ok, false);
+  assert.match(compileOf("advice").detail, /Skipped: This page is advice.*could improve with: Link the official form page/);
+  assert.ok(steps.some((s) => s.stage === "assemble city app" && s.ok), "the city's app is built from what succeeded");
+  const { lessonsFor } = await import("../src/fixer.ts");
+  assert.deepEqual(lessonsFor(dir, "compile + G1"), ["Cite full clauses from the page for every field."], "the factory learned it");
+});

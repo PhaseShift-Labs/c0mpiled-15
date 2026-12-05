@@ -189,6 +189,7 @@ export async function discoverTheme(root: string, city: string, page: URL, fetch
   };
   // Nothing here may block the city's app: a missing name, translation or emblem degrades to a labelled fallback
   // that a person can correct in the console (setCityIdentity).
+  const autoFixes: string[] = [];
   const title = $("title").text().split(/[|｜\-–—:：]/)[0]?.trim();
   type Source = "official" | "translated" | "fallback";
   const name_source: { en: Source; ja: Source } = { en: official.en ? "official" : "fallback", ja: official.ja ? "official" : "fallback" };
@@ -201,12 +202,29 @@ export async function discoverTheme(root: string, city: string, page: URL, fetch
   const ja = official.ja ?? (official.en ? await translated(official.en, "ja") : undefined);
   if (!official.en && en) name_source.en = "translated";
   if (!official.ja && ja) name_source.ja = "translated";
+  if (!official.en) autoFixes.push(en ? "English name not on the site → translated (labelled)" : "English name not found → used the page title");
+  if (!official.ja) autoFixes.push(ja ? "Japanese name not on the site → translated (labelled)" : "Japanese name not found → used the English name");
   const names = { en: en ?? base, ja: ja ?? base };
+  // Find the emblem with progressively broader strategies; each fallback that was needed is logged as an auto-fix.
   // A white logo is meant for a dark banner; prefer one that shows on a light header.
-  const logoSrc = (logos.filter((_, el) => !/white|negative|reverse/i.test(el.attribs.src ?? "")).first().attr("src"))
-    ?? logos.first().attr("src");
+  const strategies: [string, string | undefined][] = [
+    ["emblem in the page", (logos.filter((_, el) => !/white|negative|reverse/i.test(el.attribs.src ?? "")).first().attr("src"))
+      ?? logos.first().attr("src")],
+    ["site's app icon", $('link[rel="apple-touch-icon"], link[rel="apple-touch-icon-precomposed"]').first().attr("href")],
+    ["site's share image", $('meta[property="og:image"]').attr("content")],
+    ["site's icon", $('link[rel="icon"][type="image/svg+xml"], link[rel="icon"], link[rel="shortcut icon"]').first().attr("href")],
+  ];
   let logo: { bytes: Buffer; url: URL } | undefined;
-  try { if (logoSrc) logo = await download(new URL(logoSrc, home.url), fetcher); } catch { logo = undefined; }
+  for (const [how, src] of strategies) {
+    if (!src) continue;
+    try {
+      // Only from the city's own official site; a third-party image is never taken as the emblem.
+      logo = await download(officialUrl(new URL(src, home.url)), fetcher);
+      if (how !== "emblem in the page") autoFixes.push(`Emblem not found in the page header → used the ${how}`);
+      break;
+    } catch { /* try the next strategy */ }
+  }
+  if (!logo) autoFixes.push("No emblem found on the official site → building without one (a person can add it)");
   const ext = logo ? (posix.extname(logo.url.pathname).toLowerCase().match(/^\.(svg|png|jpe?g|gif|webp)$/) ?? [".png"])[0] : "";
   const sheets = $('link[rel="stylesheet"][href]').map((_, el) => el.attribs.href).get()
     .map((href) => new URL(href, home.url)).filter((url) => url.origin === home.url.origin).slice(0, 4);
@@ -214,7 +232,8 @@ export async function discoverTheme(root: string, city: string, page: URL, fetch
     .join("\n") + $("style").text() + ($('meta[name="theme-color"]').attr("content") ?? "").repeat(20);
   const [primary = "#1a1a1a", accent = primary] = brandColors(css);
   const theme = cityThemeSchema.parse({
-    city: names, name_source, primary_lang, ...(logo ? { logo: `sources/${city}/logo${ext}`, cite: { logo: home.url.href } } : {}),
+    city: names, name_source, primary_lang, ...(logo ? { logo: `sources/${city}/logo${ext}`, cite: { logo: logo.url.href } } : {}),
+    ...(autoFixes.length ? { auto_fixes: autoFixes } : {}),
     colors: { primary, accent }, site: home.url.href,
   });
   if (logo && theme.logo) {
