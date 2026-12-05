@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fillPdf } from "./forms.ts";
 import { acceptsIntakeValue, parseCondition } from "./rules.ts";
 import { missingFile, readJson, repoPath, repoRoot } from "./storage.ts";
-import { cityThemeSchema, gateReportSchema, requestId, requestTypeSchema, slug } from "./types.ts";
+import { z } from "zod";
+import { cityThemeSchema, gateReportSchema, lifeEvent, requestId, requestTypeSchema, slug } from "./types.ts";
 import type { CheckDecision, Facts, GateReport, RequestType } from "./types.ts";
 
 export type { CheckDecision, Citation, CityTheme, Facts, GateReport, RequestType } from "./types.ts";
@@ -104,13 +105,15 @@ export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {
    * source-stated deadline converted to a date. Deadlines without a source don't exist here.
    */
   function planLifeEvent(city: string, event: string, eventDate: string) {
+    // z.iso.date rejects impossible dates (Date alone would turn 2026-02-30 into March 2).
+    if (!z.iso.date().safeParse(eventDate).success) throw new Error("eventDate must be a valid YYYY-MM-DD date");
+    const lifeEventId = lifeEvent.parse(event);
     const start = new Date(`${eventDate}T00:00:00Z`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || Number.isNaN(start.getTime())) throw new Error("eventDate must be YYYY-MM-DD");
     return listRequestTypes(city)
-      .filter((bundle) => bundle.life_events?.includes(event as never) || bundle.deadlines?.some((d) => d.event === event))
+      .filter((bundle) => bundle.life_events?.includes(lifeEventId) || bundle.deadlines?.some((d) => d.event === lifeEventId))
       .map((bundle) => ({
         id: bundle.id, title: bundle.title,
-        deadlines: (bundle.deadlines ?? []).filter((d) => d.event === event).map((d) => ({
+        deadlines: (bundle.deadlines ?? []).filter((d) => d.event === lifeEventId).map((d) => ({
           id: d.id, label: d.label, within_days: d.within_days,
           due: new Date(start.getTime() + d.within_days * 86_400_000).toISOString().slice(0, 10),
           citation: bundle.citations[d.cite],
@@ -133,17 +136,42 @@ export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {
 
 export const { listRequestTypes, getRequestType, check, fillForm, getTheme, latestReport, planLifeEvent } = createRuntime();
 
+/** RFC 5545 text: escape backslash, semicolon, comma and line breaks. */
+function icsText(text: string): string {
+  return text.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r\n|\r|\n/g, "\\n");
+}
+
+/** RFC 5545 folding: lines of at most 75 octets, continuation lines start with a space, never splitting a UTF-8 character. */
+function foldIcs(line: string): string {
+  const parts: string[] = [];
+  let current = "";
+  let octets = 0;
+  for (const char of line) {
+    const size = Buffer.byteLength(char);
+    const limit = parts.length ? 74 : 75;
+    if (octets + size > limit) {
+      parts.push(current);
+      current = "";
+      octets = 0;
+    }
+    current += char;
+    octets += size;
+  }
+  parts.push(current);
+  return parts.join("\r\n ");
+}
+
 /** An iCalendar file of all-day reminders, one per dated deadline, for any calendar app. */
 export function deadlinesIcs(plan: ReturnType<typeof planLifeEvent>, lang: "en" | "ja", stamp = new Date()): string {
-  const escape = (text: string) => text.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
   const day = (iso: string) => iso.replaceAll("-", "");
   const now = stamp.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const events = plan.flatMap((item) => item.deadlines.map((d) => [
+  const lines = plan.flatMap((item) => item.deadlines.flatMap((d) => [
     "BEGIN:VEVENT", `UID:${item.id.replace("/", "-")}-${d.id}-${d.due}@city-hall-factory`, `DTSTAMP:${now}`,
-    `DTSTART;VALUE=DATE:${day(d.due)}`, `SUMMARY:${escape(`${d.label[lang]} · ${item.title[lang]}`)}`,
-    ...(d.citation ? [`DESCRIPTION:${escape(`${d.citation.quote}`)}`] : []),
-    "BEGIN:VALARM", "TRIGGER:-P3D", "ACTION:DISPLAY", `DESCRIPTION:${escape(d.label[lang])}`, "END:VALARM",
+    `DTSTART;VALUE=DATE:${day(d.due)}`, `SUMMARY:${icsText(`${d.label[lang]} · ${item.title[lang]}`)}`,
+    ...(d.citation ? [`DESCRIPTION:${icsText(d.citation.quote)}`] : []),
+    "BEGIN:VALARM", "TRIGGER:-P3D", "ACTION:DISPLAY", `DESCRIPTION:${icsText(d.label[lang])}`, "END:VALARM",
     "END:VEVENT",
-  ].join("\r\n")));
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//City Hall AI Factory//EN", ...events, "END:VCALENDAR", ""].join("\r\n");
+  ]));
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//City Hall AI Factory//EN", ...lines, "END:VCALENDAR"]
+    .map(foldIcs).join("\r\n") + "\r\n";
 }

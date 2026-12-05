@@ -56,9 +56,9 @@ labels to cited intake keys. Use the enclosing label to distinguish the applican
 Leave signatures and unverified layouts blank.
 Set life_events to the resident situations this procedure belongs to (e.g. moving_in for a move-in notification,
 having_a_child for child allowance, building_or_renovating for a building permit, certificates for a certificate copy).
-Emit deadlines only for an explicit period the sources state relative to an event (e.g. "within 14 days of moving in"
-→ event moving_in, within_days 14), each with a bilingual label and a citation quoting that period. Omit deadlines
-the sources don't state; never infer one.
+Emit deadlines only for an explicit number of calendar days the sources state relative to an event (e.g. "within 14
+days of moving in" → event moving_in, within_days 14), each with a bilingual label and a citation quoting that period.
+Omit business-day, month-based, fixed-date or conditional deadlines and anything the sources don't state; never infer one.
 
 Fillable PDF field names (JSON path-to-names map):
 ${JSON.stringify(Object.fromEntries(formFields))}

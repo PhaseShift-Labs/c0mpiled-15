@@ -40,5 +40,16 @@ test("deadlines are cited facts, dated from the resident's event, and exported a
   assert.match(ics, /DTSTART;VALUE=DATE:20270108/);
   assert.match(ics, /SUMMARY:転入届の期限 · 転入届/);
   assert.match(ics, /TRIGGER:-P3D/);
-  assert.throws(() => createRuntime(root).planLifeEvent("testville", "moving_in", "2026-13-40"), /YYYY-MM-DD/);
+  assert.throws(() => createRuntime(root).planLifeEvent("testville", "moving_in", "2026-02-30"), /valid YYYY-MM-DD/);
+  assert.throws(() => createRuntime(root).planLifeEvent("testville", "moving_sideways", "2026-12-25"));
+
+  // RFC 5545: lines fold at 75 octets without splitting UTF-8 characters, and text escapes line breaks.
+  const long = structuredClone(plan);
+  long[0].deadlines[0].citation = { source, quote: `${quote}、本人確認書類を持参してください。\n窓口; 区役所, 1階`.repeat(3) };
+  const folded = deadlinesIcs(long, "ja", new Date("2026-12-05T00:00:00Z"));
+  for (const line of folded.split("\r\n")) assert.ok(Buffer.byteLength(line) <= 75, `line too long: ${line}`);
+  assert.doesNotMatch(folded, /\uFFFD/);
+  const unfolded = folded.replace(/\r\n /g, "");
+  assert.match(unfolded, /DESCRIPTION:転入した日から14日以内に届け出てください、本人確認書類を持参してください。\\n窓口\\; 区役所\\, 1階/);
+  assert.ok(folded.endsWith("END:VCALENDAR\r\n"));
 });
