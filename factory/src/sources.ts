@@ -4,7 +4,7 @@ import { load } from "cheerio";
 import { extractText, getDocumentProxy } from "unpdf";
 import { z } from "zod";
 import { cityThemeSchema, requestId, type CityTheme } from "./types.ts";
-import { readJson, repoPath, repoRoot, sha256, writeFile, writeJson } from "./storage.ts";
+import { readJson, repoPath, sha256, writeFile, writeJson } from "./storage.ts";
 
 // provided_by marks evidence a city staff member supplied (a clarification or an uploaded document), as opposed to
 // a page the factory fetched from the official site. Both are hashed and citable; the app labels them differently.
@@ -55,32 +55,11 @@ export function isGovernmentHost(host: string): boolean {
     /\.(?:gov|gouv|gob|govt|gv|go|government)\.[a-z]{2}$/.test(host);
 }
 
-/**
- * Sites a person confirmed as a city's official site when the domain alone can't prove it (e.g. london.ca, toronto.ca).
- * Stored in sources/official-hosts.json so every later step treats them as official.
- */
-const confirmedFile = "sources/official-hosts.json";
-function confirmedHosts(): string[] {
-  try {
-    const list = JSON.parse(readFileSync(repoPath(repoRoot, confirmedFile), "utf8"));
-    return Array.isArray(list) ? list.filter((h): h is string => typeof h === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export function confirmOfficialHost(root: string, host: string): void {
-  if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host)) throw new Error("Invalid host / 無効なホスト名");
-  let list: string[] = [];
-  try { list = JSON.parse(readFileSync(repoPath(root, confirmedFile), "utf8")); } catch { /* first confirmation */ }
-  if (!list.includes(host)) writeJson(root, confirmedFile, [...list, host].sort());
-}
-
 export function officialUrl(input: string | URL): URL {
   const url = new URL(input);
   const host = url.hostname;
-  const confirmed = confirmedHosts().some((h) => host === h || host === `www.${h}` || `www.${host}` === h);
-  if (url.protocol !== "https:" || url.username || url.password || url.port || !(isGovernmentHost(host) || confirmed)) {
+  // Only domains a government alone can hold count as official evidence; a person's click never extends this.
+  if (url.protocol !== "https:" || url.username || url.password || url.port || !isGovernmentHost(host)) {
     throw new Error("Expected an official HTTPS municipal URL / 自治体公式の HTTPS URL が必要です");
   }
   return url;

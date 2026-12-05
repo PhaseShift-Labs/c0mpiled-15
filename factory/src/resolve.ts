@@ -11,7 +11,8 @@ export type CityCandidate = {
   name: { en?: string; local?: string };
   country: string;
   home: string;
-  // government-domain: only a government can hold the domain. needs-confirmation: a person must confirm it.
+  // government-domain: only a government can hold the domain, so its pages are official evidence.
+  // needs-confirmation: shown so the person sees it, but it can't be built from (a click never makes it official).
   official: "government-domain" | "needs-confirmation";
   guides: { title: string; url: string }[];
 };
@@ -68,7 +69,7 @@ export async function resolveCity(query: string, model?: CompilerModel, fetcher:
       return {
         slug: citySlug(c.name_en) || citySlug(text), name: { en: c.name_en, local: c.name_local }, country: c.country,
         label: [c.name_en, c.region, c.country].filter(Boolean).join(", "), home: final.href, official,
-        // Guides need officialUrl, which accepts this host only once it is government or confirmed.
+        // Guides need officialUrl, which accepts government domains only.
         guides: official === "government-domain" ? guidesFrom($, final) : [],
       };
     } catch {
