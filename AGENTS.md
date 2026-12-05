@@ -3,7 +3,7 @@
 Hackathon repo: c0mpiled-15, submission at 20:30 JST today. Speed matters, but it has to work.
 
 - Read `README.md` and `docs/IDEATION.md` (decision log) before starting. Build only what's decided.
-- Keep `main` runnable. Work on a branch: `factory/*`, `proof/*` or `product/*`.
+- Keep `main` runnable. Work on a branch: `factory/*`, `gates/*` or `product/*`.
 - Every change ends with a **gate proof** in the PR or commit message: commands run and their output
   (tests, a demo run). No proof means not done.
 - Never commit secrets, API keys or `.env`. The repo may be made public for judging.
@@ -17,7 +17,7 @@ Hackathon repo: c0mpiled-15, submission at 20:30 JST today. Speed matters, but i
 
 ## 日本語サマリー
 - 作業前に `README.md` と `docs/IDEATION.md`（決定ログ）を読む。決定済みのものだけを作る。
-- `main` は常に動く状態に保つ。作業はブランチ（`factory/*`、`proof/*`、`product/*`）で行う。
+- `main` は常に動く状態に保つ。作業はブランチ（`factory/*`、`gates/*`、`product/*`）で行う。
 - 変更ごとに PR またはコミットメッセージに**ゲート proof**（実行したコマンドと出力）を残す。proof がなければ未完了。
 - シークレット、API キー、`.env` は絶対にコミットしない（審査のためリポジトリを公開する可能性あり）。
 - 依存は小さく枯れたものを選ぶ。言語は Python 3.12 か TypeScript（決定ログに従う）。
