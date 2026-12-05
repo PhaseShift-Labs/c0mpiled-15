@@ -14,7 +14,7 @@ import { runPublicJourney } from "./journey.ts";
 import { repair } from "./repair.ts";
 import { cachedProcedures, checkForUpdates, publishUpdate, stageUpdate } from "./maintain.ts";
 import { anthropicCompiler, anthropicHoldoutAuthor } from "./model.ts";
-import { discover } from "./sources.ts";
+import { discover, discoverTheme, ingestSavedPage } from "./sources.ts";
 import { repoRoot } from "./storage.ts";
 import { requestId, slug } from "./types.ts";
 
@@ -37,6 +37,19 @@ async function main() {
     console.log(`Cached / 保存済み: sources/${id}/ (${Object.keys(files).join(", ")})`);
     if (theme) console.log(`Theme / テーマ: bundles/${slug.parse(city)}/theme.json (${theme.city.en} / ${theme.city.ja})`);
     else console.warn(`City identity not found / 自治体の識別情報なし: ${themeError}`);
+    return;
+  }
+  if (command === "ingest" && city && proc && source && extra.length === 1) {
+    // factory ingest <city> <proc> <official-url> <saved-page.html>: a page saved in a normal browser.
+    const id = requestId.parse(`${city}/${proc}`);
+    ingestSavedPage(repoRoot, id, source, readFileSync(extra[0], "utf8"));
+    console.log(`Cached the saved official page / 保存した公式ページを登録: sources/${id}/ (provided_by operator-browser)`);
+    try {
+      const theme = await discoverTheme(repoRoot, city, new URL(source), fetch, translate);
+      console.log(`Theme / テーマ: ${theme.city.en} / ${theme.city.ja}${theme.auto_fixes?.length ? ` · auto-fixed: ${theme.auto_fixes.join("; ")}` : ""}`);
+    } catch (error) {
+      console.warn(`City identity not found / 自治体の識別情報なし: ${error instanceof Error ? error.message : error}`);
+    }
     return;
   }
   if (command === "compile" && city && proc && !source) {
@@ -195,6 +208,7 @@ async function main() {
   npm run factory -- publish <city> <proc>
   npm run factory -- amend <city> <proc> (--url <official-url> | --note <text> | --pdf <file> | --image <file>)
   npm run factory -- issues <city>
+  npm run factory -- ingest <city> <proc> <official-url> <saved-page.html>
   npm run factory -- console
   npm run factory -- explore <city-or-home-url> [--goal "<situation>"] [--json]
   npm run factory -- catalog <city> <official-index-url>

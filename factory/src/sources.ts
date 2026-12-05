@@ -9,7 +9,9 @@ import { readJson, repoPath, sha256, writeFile, writeJson } from "./storage.ts";
 // provided_by marks evidence a city staff member supplied (a clarification or an uploaded document), as opposed to
 // a page the factory fetched from the official site. Both are hashed and citable; the app labels them differently.
 export const fileSchema = z.object({ url: z.url(), fetched_at: z.iso.datetime(), sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  provided_by: z.literal("city-staff").optional(),
+  // operator-browser: the official page itself, saved by a person in a normal browser because the site refuses
+  // automated reading; still that official URL, labelled so the provenance is clear.
+  provided_by: z.enum(["city-staff", "operator-browser"]).optional(),
   // OCR text of a staff-provided scan: which engine read it, and which kept original (outside the manifest) it came from.
   ocr: z.literal("apple-vision").optional(), from: z.string().regex(/^staff-\d+\.(?:pdf|png|jpe?g)$/).optional() });
 export const manifestSchema = fileSchema.extend({ files: z.record(z.string(), fileSchema) });
@@ -286,6 +288,22 @@ export async function setCityIdentity(root: string, city: string, input: { en?: 
   });
   writeJson(root, path, theme);
   return theme;
+}
+
+/**
+ * Cache an official page that a person saved in a normal browser, for sites that refuse automated reading
+ * (e.g. sf.gov answers scripts with an empty challenge). The URL must still be the official one; the snapshot is
+ * cleaned like discovery, hashed, and marked provided_by "operator-browser". G1 checks quotes against it as usual.
+ */
+export function ingestSavedPage(root: string, id: string, officialPageUrl: string, html: string): SourceFile {
+  const url = officialUrl(officialPageUrl);
+  const snapshot = safeSnapshot(html);
+  if (!htmlText(snapshot)) throw new Error("The saved page has no readable text / 保存したページに本文がありません");
+  const dir = `sources/${requestId.parse(id)}`;
+  writeFile(root, `${dir}/page.html`, snapshot);
+  const meta = { ...metadata(snapshot, url), provided_by: "operator-browser" as const };
+  writeJson(root, `${dir}/source.json`, { ...meta, files: { "page.html": meta } });
+  return meta;
 }
 
 export async function discover(root: string, id: string, input: string, fetcher = fetch, referenceInputs: string[] = [],
