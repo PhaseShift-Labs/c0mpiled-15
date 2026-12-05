@@ -1,6 +1,7 @@
 import { compile } from "./compile.ts";
 import { assemble } from "./assemble.ts";
 import { build } from "./build.ts";
+import { catalog } from "./catalog.ts";
 import { gate } from "./gate.ts";
 import { authorHoldouts } from "./holdout-author.ts";
 import { runPublicJourney } from "./journey.ts";
@@ -52,6 +53,12 @@ async function main() {
     if (!ok) process.exitCode = 1;
     return;
   }
+  if (command === "catalog" && city && proc && !source) {
+    slug.parse(city);
+    // JSON on stdout so the factory console can offer the list; proc holds the index URL here.
+    console.log(JSON.stringify(await catalog(proc), null, 2));
+    return;
+  }
   if (command === "build" && city && proc) {
     const args = process.argv.slice(4);
     const runGates = !args.includes("--no-gate");
@@ -91,6 +98,7 @@ async function main() {
   npm run factory -- assemble <city>
   npm run factory -- gate <city> <proc> [--citations-only]
   npm run factory -- repair <city> <proc>
+  npm run factory -- catalog <city> <official-index-url>
   npm run factory -- build <city> <proc>=<official-url>... [--no-gate]
   npm run factory -- journey <public-journey-name>`;
   if (command === "--help" || command === "help") console.log(usage);

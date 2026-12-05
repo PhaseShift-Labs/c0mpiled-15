@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { assemble } from "./assemble.ts";
 import { compile } from "./compile.ts";
 import { gate } from "./gate.ts";
@@ -11,6 +11,8 @@ import { repoPath, writeJson } from "./storage.ts";
 import { requestId, slug } from "./types.ts";
 
 export type BuildStep = { id: string; stage: string; ok: boolean; detail: string };
+/** One line of runs/<run>/events.jsonl, appended live so the factory console can draw the pipeline as it runs. */
+export type BuildEvent = { at: string; id: string; stage: string; status: "started" | "passed" | "failed"; detail?: string };
 
 /**
  * One factory run for a city: for each official procedure page, discover → author private tests (before compiling,
@@ -25,13 +27,22 @@ export async function build(root: string, city: string, procedures: { proc: stri
   slug.parse(city);
   const log = deps.log ?? console.log;
   const steps: BuildStep[] = [];
+  const started = new Date().toISOString();
+  const runDir = `runs/${started.replaceAll(":", "-")}-build-${city}`;
+  mkdirSync(repoPath(root, runDir), { recursive: true });
+  const emit = (event: Omit<BuildEvent, "at">) =>
+    appendFileSync(repoPath(root, `${runDir}/events.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+  emit({ id: city, stage: "run", status: "started",
+    detail: JSON.stringify({ procedures: procedures.map((p) => `${city}/${p.proc}`), gates: deps.runGates }) });
   const step = (id: string, stage: string, ok: boolean, detail: string) => {
+    emit({ id, stage, status: ok ? "passed" : "failed", detail });
     steps.push({ id, stage, ok, detail });
     log(`${ok ? "✓" : "✗"} ${id} · ${stage}: ${detail}`);
     return ok;
   };
   // A stage passes only if it says so: a returned "fail" or "not scored" is a red step, not a green one.
   const attempt = async (id: string, stage: string, run: () => Promise<string | { ok: boolean; detail: string }>) => {
+    emit({ id, stage, status: "started" });
     try {
       const result = await run();
       return typeof result === "string" ? step(id, stage, true, result) : step(id, stage, result.ok, result.detail);
@@ -84,7 +95,8 @@ export async function build(root: string, city: string, procedures: { proc: stri
   }
   // Without gates nothing is scored; say so rather than ending green.
   if (!deps.runGates) for (const id of compiled) step(id, "gate", false, "not scored (--no-gate)");
-  const at = new Date().toISOString();
-  writeJson(root, `runs/${at.replaceAll(":", "-")}-build-${city}/build.json`, { run: at, city, steps });
+  const ok = steps.every((s) => s.ok);
+  emit({ id: city, stage: "run", status: ok ? "passed" : "failed", detail: `${steps.filter((s) => s.ok).length}/${steps.length} steps` });
+  writeJson(root, `${runDir}/build.json`, { run: started, city, steps });
   return steps;
 }
