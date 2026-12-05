@@ -4,6 +4,7 @@ import { amendSources } from "./amend.ts";
 import { assemble } from "./assemble.ts";
 import { build } from "./build.ts";
 import { catalog } from "./catalog.ts";
+import { cityIssues } from "./issues.ts";
 import { startConsole } from "./console.ts";
 import { gate } from "./gate.ts";
 import { authorHoldouts } from "./holdout-author.ts";
@@ -67,6 +68,17 @@ async function main() {
     console.log(`Added ${provided_by} evidence / 資料を追加: ${file}. Rebuild with: build ${city} ${proc}=<its url> (or compile ${city} ${proc})`);
     return;
   }
+  if (command === "issues" && city && !proc) {
+    const groups = cityIssues(repoRoot, city);
+    if (!groups.length) console.log("No reports from the app / アプリからの報告はありません");
+    for (const group of groups) {
+      console.log(`${group.procedure} · ${group.count} report(s) / 件`);
+      for (const issue of group.issues) {
+        console.log(`  ${issue.at} ${issue.from} ${issue.kind}: ${issue.note}\n    → factory ${issue.action.command}  (${issue.action.why.en})`);
+      }
+    }
+    return;
+  }
   if (command === "console" && !city) {
     const port = Number(process.env.FACTORY_CONSOLE_PORT || 3300);
     startConsole(repoRoot, port);
@@ -119,6 +131,7 @@ async function main() {
   npm run factory -- gate <city> <proc> [--citations-only]
   npm run factory -- repair <city> <proc>
   npm run factory -- amend <city> <proc> (--url <official-url> | --note <text> | --pdf <file>)
+  npm run factory -- issues <city>
   npm run factory -- console
   npm run factory -- catalog <city> <official-index-url>
   npm run factory -- build <city> <proc>=<official-url>... [--no-gate]
