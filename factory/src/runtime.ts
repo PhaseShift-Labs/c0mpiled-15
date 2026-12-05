@@ -35,7 +35,7 @@ export function checkBundle(bundle: RequestType, facts: Facts) {
     : findings.some((finding) => finding.severity === "blocking")
       ? "needs_documents"
       : missing.size ? "incomplete" : "valid";
-  return { outcome, missing: [...missing], findings } as const;
+  return { outcome, missing: [...missing], findings };
 }
 
 export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {

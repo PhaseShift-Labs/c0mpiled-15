@@ -10,10 +10,10 @@ import { holdoutSchema } from "./types.ts";
 import type { GateReport, Holdout, RequestType } from "./types.ts";
 
 function typecheckApp(root: string): boolean {
-  const { status, error } = spawnSync(
-    process.execPath, [repoPath(root, "app/node_modules/typescript/bin/tsc"), "--noEmit"],
-    { cwd: repoPath(root, "app"), stdio: "inherit" },
-  );
+  // The app's pretypecheck rebuilds registry imports before tsc validates them.
+  const { status, error } = spawnSync("npm", ["run", "typecheck"], {
+    cwd: repoPath(root, "app"), stdio: "inherit", shell: process.platform === "win32",
+  });
   if (error) throw error;
   return status === 0;
 }
