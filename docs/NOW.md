@@ -9,19 +9,22 @@ Update this file whenever the plan changes; it's the one place to look. Full pla
 ## Who owns what · 担当
 | Valli: **engine** thread | Yuki: **app** thread |
 |---|---|
-| The factory: discover → compile → gates → repair → amend (`factory/`) | **UI/UX core** every city app is built from: design tokens + components (chat, form, document checklist, staff queue, gate report, holdout grid, diff) (`app/`) |
+| The factory: discover → compile → **assemble** → gates → repair → amend (`factory/`). **Assemble** writes each city's app code into `app/generated/<city>/` from Yuki's parts | **Platform (built once):** UI parts library = design tokens + components (chat, form, document checklist, staff queue, gate report, holdout grid, diff) with a documented props API in `app/COMPONENTS.md` (`app/`, never `app/generated/`) |
 | `factory/runtime`: `check`, `fillForm`, `getTheme`… the app calls these | **Theme layer**: renders `bundles/<city>/theme.json` (city name, emblem, colours) so each city's app looks like its own |
-| Gate reports + numbers in `runs/` | Resident, staff and factory screens assembled from the core |
+| Gates on the generated app: typecheck + Playwright E2E driven by holdouts; reports in `runs/` | App shell: routing, chat runtime, staff queue, factory view. It loads whatever is in `app/generated/` |
 | `theme.json` extracted by `discover` from the city site | Hidden holdouts (by hand) · **deliverables**: 90-s video, short project description, README top |
 
-Folders don't overlap: `factory/` = Valli, `app/` + `holdouts/` = Yuki. Nobody touches a root `package.json` or the other's folder.
-フォルダは重ねない。Valli は `factory/`、Yuki は `app/` と `holdouts/`。
+Folders don't overlap: `factory/` = Valli; `app/` (except `app/generated/`) + `holdouts/` = Yuki; **`app/generated/` = written only by the factory, never by hand**. Nobody touches a root `package.json`.
+フォルダは重ねない。Valli は `factory/`、Yuki は `app/`（`app/generated/` を除く）と `holdouts/`。`app/generated/` はファクトリーだけが書く（手編集禁止）。
+
+**Second contract, lock by 16:00:** `app/COMPONENTS.md` (Yuki): each part's name, props and an example. The assembler generates against it.
+**第2の契約（16:00までに確定）:** `app/COMPONENTS.md`（Yuki）。各部品の名前・props・使用例。ファクトリーはこれに対して生成する。
 
 ## Valli → thread **engine**: paste this to the agent
-> Run `git pull origin main`, then read AGENTS.md, docs/PLAYBOOK.md and docs/SPEC.md. You own `factory/` only (its own package.json, TypeScript). First write `factory/src/types.ts` from the RequestType, Holdout and GateReport shapes in SPEC.md and commit it. Then build `factory discover` (also writes `bundles/shibuya/theme.json`: city name, emblem, colours from the official site) and `factory compile` for Shibuya 住民票の写し (https://www.city.shibuya.tokyo.jp/kurashi/jumin/utsushi/utsushi_copy.html): cache sources in `sources/`, write `bundles/shibuya/juminhyo-copy.json`, and implement G1 (every citation quote appears verbatim in the cached source, NFKC-normalised). Use claude-opus-5-5. Also expose `factory/runtime` (`listRequestTypes`, `getRequestType`, `check`, `fillForm`, `getTheme`, `latestReport`) as pure functions over `bundles/`. Never read `holdouts/`.
+> Run `git pull origin main`, then read AGENTS.md, docs/PLAYBOOK.md and docs/SPEC.md. You own `factory/` only (its own package.json, TypeScript). First write `factory/src/types.ts` from the RequestType, Holdout and GateReport shapes in SPEC.md and commit it. Then build `factory discover` (also writes `bundles/shibuya/theme.json`: city name, emblem, colours from the official site) and `factory compile` for Shibuya 住民票の写し (https://www.city.shibuya.tokyo.jp/kurashi/jumin/utsushi/utsushi_copy.html): cache sources in `sources/`, write `bundles/shibuya/juminhyo-copy.json`, and implement G1 (every citation quote appears verbatim in the cached source, NFKC-normalised). Use claude-opus-5-5. Then (after Yuki's `app/COMPONENTS.md` lands, ~16:00) build `factory assemble <city>`: generate `app/generated/<city>/` (one page per request type, using only components from COMPONENTS.md, plus a registry file), and gate it with `tsc` + Playwright. Also expose `factory/runtime` (`listRequestTypes`, `getRequestType`, `check`, `fillForm`, `getTheme`, `latestReport`) as pure functions over `bundles/`. Never read `holdouts/`.
 
 ## Yuki → thread **app**: paste this to the agent
-> Run `git pull origin main`, then read AGENTS.md, docs/PLAYBOOK.md and docs/SPEC.md. You own `app/` only (Next.js + Tailwind, TypeScript). First build the **UI/UX core**: design tokens (overridable by a CityTheme) and components for chat with citations, intake form, document checklist, staff queue item with findings, gate report, holdout grid and rule diff. Then the **theme layer** that applies `bundles/<city>/theme.json` (name, emblem, colours), using a hand-written stub at `app/fixtures/` until the engine produces real ones. Then assemble the screens: resident chat (claude-sonnet-5-5 calling the runtime functions in SPEC.md; cite or refuse; answer in the question's language; EN/JA UI), `/staff`, `/factory`. Until `factory/runtime` lands, use a local stub with the same signatures.
+> Run `git pull origin main`, then read AGENTS.md, docs/PLAYBOOK.md and docs/SPEC.md. You own `app/` only (Next.js + Tailwind, TypeScript). First build the **UI parts library** the factory will assemble city apps from: design tokens (overridable by a CityTheme) and components for chat with citations, intake form, document checklist, staff queue item with findings, gate report, holdout grid and rule diff. **By 16:00 write `app/COMPONENTS.md`** (each component's name, props, one usage example) and tell the engine thread. Never write into `app/generated/` (the factory owns it); the shell should load a registry from there and show an empty state if it's missing. Then the **theme layer** that applies `bundles/<city>/theme.json` (name, emblem, colours), using a hand-written stub at `app/fixtures/` until the engine produces real ones. Then the app shell: resident chat (claude-sonnet-5-5 calling the runtime functions in SPEC.md; cite or refuse; answer in the question's language; EN/JA UI), `/staff`, `/factory`. Until `factory/runtime` lands, use a local stub with the same signatures.
 
 ## Yuki, by hand · Yukiが手作業で
 Hidden scenarios in `holdouts/shibuya/<procedure>.jsonl`, 8–10 per procedure, format in SPEC.md, taken from the official pages.
@@ -38,5 +41,6 @@ AI may draft, but **check every expected answer against the page yourself**: the
 - **No new tools today** (gstack/GBrain): only revisit GBrain after 17:30 if a GBrain prize was announced at the opening.
 
 ## Status log · 状況ログ (newest first; one line each)
+- 15:05 Factory builds the app: Yuki = parts library + shell (+ `app/COMPONENTS.md` by 16:00); Valli's factory gains `assemble` → `app/generated/<city>/`.
 - 15:00 Split: Valli = factory + runtime; Yuki = UI/UX core + city theme layer + holdouts + video/description.
 - 14:55 Plan set: A engine-first; threads engine/app ready.
