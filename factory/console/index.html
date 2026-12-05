@@ -437,7 +437,8 @@ function App() {
   }
 
   const sel = graph.nodes.find((n) => n.id === selected);
-  const building = state.cities.some((c) => c.building);
+  // One build per city at a time (the server enforces it); other cities can build in parallel.
+  const building = state.cities.some((c) => c.city === city && c.building);
   const runStatus = (r) => summarize(r.events, liveDirs.has(r.dir)).end?.status ?? "started";
   const fmt = (iso) => { try { return new Date(iso).toLocaleTimeString(lang === "ja" ? "ja-JP" : "en-US", { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
   const cityLabel = cityInfo?.name?.[lang] ?? summary?.city;
