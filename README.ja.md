@@ -1,48 +1,56 @@
 [English](README.md) | **日本語**
 
-# c0mpiled-15 — SanFransokyo #3（PhaseShift チーム）
+# CityAgent Factory
 
-**イベント:** 2026-12-05（土）12:00–21:30 JST、DG Dragon Gate（Shibuya PARCO DG Bldg 18F）
-**メイン案:** City Hall Software Factory（RFS: AI for Local Governments（地方自治体向け AI））。`docs/IDEATION.ja.md` 参照
-**提出締切: 20:30 JST** — 90 秒のデモ動画 + GitHub URL（両方必須）
-**チーム:** 2–4 名
+**自治体の公式サイトから住民向け AI アプリをつくり、更新し続けるソフトウェア工場です。**
+SanFransokyo #3（c0mpiled-15）で、YC Request for Startups の **AI for Local Governments（地方自治体向け AI）** に向けて開発しました。
 
-## 課題文（原文）
+## できること
 
-> "Build an AI agent-powered Software Factory and use it to develop a product addressing one of the challenges outlined in Y Combinator's Requests for Startups (RFS)."
->
-> 訳: AI エージェントで動く「Software Factory」を構築し、それを使って Y Combinator の Requests for Startups (RFS) に挙げられた課題のいずれかに取り組むプロダクトを開発すること。
+職員が自治体名を入力すると、工場は次のことを行います。
 
-> "Your challenge is to automate or reinvent one or more stages of the software development lifecycle."
->
-> 訳: ソフトウェア開発ライフサイクルの 1 つ以上のステージを自動化、または再発明すること。
+1. **公式サイトを見つける。** 政府ドメインのみを対象にサイトを読み込み、見つかった住民向け手続き（転入、出生証明、婚姻届など）を一覧にします。職員はつくる手続きを選びます。
+2. **手続きを型付きスキーマにコンパイルする。** 手順、対象者、必要書類、手数料、期限をまとめます。すべてのルールに公式ページからの逐語引用が付きます。
+3. **引用をすべて照合する。** 各引用を出典ページと照合し、引用が一致しない手続きはつくりません。
+4. **テストを自動で作成する。** スキーマから、住民の質問、期待される回答、その根拠となる引用を作成します。
+5. **アプリを組み立てる。** 実際のブラウザでテストを実行し、失敗ごとに理由の種類を記録します。LLM による判定も参考として付けます。
+6. **自分で直す。** 工程が失敗すると、修正役が修正ヒント付きで再試行するか、理由を記録してその手続きだけを見送ります。残りのアプリはそのまま公開できます。うまくいった修正は次回以降のための教訓として保存されます。職員はいつでも情報を追加できますが、工場がそれを待つことはありません。
+7. **保守する。** 職員が手続きに公式リンクや補足を加えると、その手続きだけを作り直します。公式サイトの更新も確認します。
 
-つまり、**2 つの成果物がセットで審査されます**:
+**工場コンソール**では、各自治体のビルドをライブのマップ、作業ログ、テストとその結果、アプリのプレビュー、公開ステップで確認できます。英語と日本語に対応しています。
 
-1. **ファクトリー**: 1 つ以上の SDLC ステージ（下記）を自動化するエージェント群
-2. **ファクトリーが作ったプロダクト**: YC RFS（Winter 2027）のいずれかに対応していること
+**住民向けアプリ**では、ライフイベント（「引っ越してきた」など）ごとに手続きを表示します。日付を入れると期限を計算し、自治体サイトの文言を引用して示します。例: 渋谷区「渋谷区に住みはじめた日から14日以内」。
 
-**SDLC ステージ:** 1 Spec & Requirements（仕様・要件定義） · 2 Architecture & Design（アーキテクチャ・設計） · 3 Code Gen & AI Agents（コード生成・AI エージェント） · 4 Testing & QA（テスト・品質保証） · 5 Code Review & Security（コードレビュー・セキュリティ） · 6 Deployment & Infra（デプロイ・インフラ） · 7 Operations & Monitoring（運用・監視） · 8 Maintenance & Migration（保守・移行）
+## デモ
 
-**RFS 一覧（W27）:** Cheap Access to Space（安価な宇宙アクセス） · $15/hour Experts（時給 15 ドルの専門家） · American-Made Robots（米国製ロボット） · LLMs That Write Well（文章力の高い LLM） · Plaid for Government Benefits（行政給付版の Plaid） · Financial Services for Physical Infrastructure（物理インフラ向け金融サービス） · Vertical Foundation Models（業界特化型基盤モデル） · **AI for Local Governments** · Data Center Supply Chain（データセンターのサプライチェーン） · AI for Air-Gapped Environments（エアギャップ環境向け AI） · Own Your Own Intelligence（自前の AI を所有する）
+- **渋谷区:** city.shibuya.tokyo.jp から見つけてビルドしました。住民向けアプリは英語・日本語対応です。
+- **San Francisco:** sf.gov が自動取得を拒否するため、公式ページを通常のブラウザで保存して取り込みました（`factory ingest`）。引用34件はすべて一致しましたが、テストは16件中5件しか通らず、コンソールではまだ公開できない状態として表示されます。
+- 90 秒のデモ動画は提出物を参照してください。
+
+## 構成
+
+TypeScript で統一しています。
+
+- `factory/` は工場本体とコンソールです（Node、zod、cheerio、unpdf、ブラウザゲート用の Playwright）。コンソールは React と React Flow を使い、見た目は [Floorplan](https://github.com/haydenschmitty/floorplan)（MIT）を参考にしています。
+- `app/` は住民向けアプリ（Next.js）で、自治体ごとに `app/generated/<city>/` へ組み立てられます。
+- モデルは Claude（Opus または Sonnet）で、1 つのモデルインターフェースの裏に置いているため、ローカルとクラウドのモデルを差し替えられます。
+
+```bash
+cd factory && npm install
+npm run factory -- console                 # 工場コンソール（:3300）
+npm run factory -- build <city> <procedure-ids…> [--fast]
+npm run factory -- ingest <city> <proc> <official-url> <saved.html>   # 自動取得を拒否するサイト向け
+npm test
+```
+
+`ANTHROPIC_API_KEY` を環境変数かローカルの `.env` に設定してください。絶対にコミットしないこと。
 
 ## リポジトリ構成
 
 ```
-docs/PLAYBOOK.ja.md   ← まずここから: タイムライン、役割、Delta での進め方
-docs/DELTA.ja.md      ← Delta 初回ガイド（スレッド、分岐、マージ）
-アイデア採点（スコア＋判子）: https://claude.ai/artifact/UwdfsR36wHsdmaMagoZc2j
-docs/IDEATION.ja.md   ← アイデア、未決事項、決定ログ
-docs/SUBMISSION.ja.md ← 動画台本 + 提出チェックリスト
-factory/              ← Software Factory 本体（discover → compile → gates → repair → generate app）
-product/              ← 生成された自治体アプリ（住民ポータル + 職員コンソール）
-demo/                 ← 動画素材、スクリーンショット、サンプル実行
+factory/           ソフトウェア工場: 発見 → コンパイル → 引用照合 → テスト → 組み立て → ゲート → 修復
+factory/console/   工場コンソール（自治体 → 手続き → ビルドとテスト → 公開、その後の保守）
+app/               工場が自治体ごとに組み立てる住民向けアプリ
+bundles/           工場が生成した自治体ごとのスキーマと公式ソースのスナップショット
+docs/              仕様、決定ログ、進め方、提出メモ（それぞれ日本語版あり）
 ```
-
-## イベントのリソース
-- Discord: https://discord.gg/cFj4xAjvD · Shisa AI のオープンモデル用 $50 クレジット（Qwen4 など、補助作業のみ） · Stripe $250 クレジット
-- 主催者より: "Software Factory takes more time than you expect"（訳: Software Factory は想定以上に時間がかかる）。スコープは容赦なく絞る
-
-## 不明確なルール
-イベントページには、既存コードの持ち込み可否が書かれていません。このリポジトリの内容はすべて
-イベント当日に着手したものです。この状態を守り、履歴で分かるようこまめにコミットしてください。

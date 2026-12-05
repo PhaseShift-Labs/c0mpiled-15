@@ -1,43 +1,56 @@
 **English** | [日本語](README.ja.md)
 
-# c0mpiled-15 — SanFransokyo #3 (PhaseShift team)
+# CityAgent Factory
 
-**Event:** Sat 2026-12-05, 12:00–21:30 JST, DG Dragon Gate (Shibuya PARCO DG Bldg 18F)
-**Lead idea:** City Hall Software Factory (RFS: AI for Local Governments). See `docs/IDEATION.md`
-**Submission deadline: 20:30 JST** — 90-second demo video + GitHub URL (both required)
-**Team:** 2–4 people
+**A software factory that turns a city's official website into a resident AI app, and keeps it up to date.**
+Built at SanFransokyo #3 (c0mpiled-15) for YC's Request for Startups: **AI for Local Governments**.
 
-## The brief (verbatim)
+## What it does
 
-> "Build an AI agent-powered Software Factory and use it to develop a product addressing one of the challenges outlined in Y Combinator's Requests for Startups (RFS)."
-> "Your challenge is to automate or reinvent one or more stages of the software development lifecycle."
+A city worker types the name of their city. The factory:
 
-That means **two deliverables judged together**:
+1. **Finds the official site.** It accepts only government domains, reads the site, and lists the resident procedures it found (moving in, birth certificates, marriage licences…). Staff choose which ones to build.
+2. **Compiles each procedure into a typed schema.** Steps, eligibility, documents, fees and deadlines. Every rule carries a verbatim quote from the official page.
+3. **Checks every citation.** Each quote is matched against its source page, and a procedure whose quotes don't match is not built.
+4. **Writes its own tests** from the schema: resident questions with the expected answer and the quote that supports it.
+5. **Assembles the city's app** and runs it in a real browser against those tests. Each failure gets a typed reason, and an LLM judge gives an advisory second opinion.
+6. **Repairs itself.** When a step fails, a fixer retries with a corrective hint or skips that one procedure with a reason, so the rest of the app still ships. Fixes that worked are saved as lessons for later runs. Staff can add input at any time, but the factory never waits for it.
+7. **Maintains the app.** Staff add an official link or a clarification to a procedure and only that procedure is rebuilt. The factory also checks the official site for updates.
 
-1. **The factory**: agents that automate one or more SDLC stages (below)
-2. **The product the factory built**: it must address one YC RFS (Winter 2027)
+The **factory console** shows each city's build as a live map, with an activity log, the tests and their results, a preview of the app, and a publish step. It ships in English and Japanese.
 
-**SDLC stages:** 1 Spec & Requirements · 2 Architecture & Design · 3 Code Gen & AI Agents · 4 Testing & QA · 5 Code Review & Security · 6 Deployment & Infra · 7 Operations & Monitoring · 8 Maintenance & Migration
+The **resident app** shows each city's procedures by life event ("Moving in"). It turns a date into deadlines, each quoted from the city's own site, for example Shibuya's 「渋谷区に住みはじめた日から14日以内」 (within 14 days of starting to live in Shibuya).
 
-**RFS list (W27):** Cheap Access to Space · $15/hour Experts · American-Made Robots · LLMs That Write Well · Plaid for Government Benefits · Financial Services for Physical Infrastructure · Vertical Foundation Models · **AI for Local Governments** · Data Center Supply Chain · AI for Air-Gapped Environments · Own Your Own Intelligence
+## Demo
+
+- **Shibuya (Tokyo):** discovered and built from city.shibuya.tokyo.jp. The resident app is in English and Japanese.
+- **San Francisco:** sf.gov blocks automated reading, so the official pages were saved in a normal browser and ingested (`factory ingest`). All 34 quotes matched, but only 5 of 16 tests passed, so the console shows this app as not ready to publish.
+- 90-second video: see the submission.
+
+## How it's built
+
+TypeScript end to end.
+
+- `factory/` is the engine and console: Node, zod, cheerio, unpdf, and Playwright for the browser gate. The console uses React and React Flow and borrows its visual style from [Floorplan](https://github.com/haydenschmitty/floorplan) (MIT).
+- `app/` is the resident app (Next.js), assembled per city into `app/generated/<city>/`.
+- Models are Claude (Opus or Sonnet) behind a single model interface, so local and cloud models are interchangeable.
+
+```bash
+cd factory && npm install
+npm run factory -- console                 # factory console on :3300
+npm run factory -- build <city> <procedure-ids…> [--fast]
+npm run factory -- ingest <city> <proc> <official-url> <saved.html>   # for sites that block automated reading
+npm test
+```
+
+You need `ANTHROPIC_API_KEY` in your environment or in a local `.env`. Never commit it.
 
 ## Repo layout
 
 ```
-docs/PLAYBOOK.md   ← START HERE: timeline, roles
-docs/DELTA.md      ← first-time Delta guide (threads, forks, merges)
-Idea survey (score + pick): https://claude.ai/artifact/UwdfsR36wHsdmaMagoZc2j
-docs/IDEATION.md   ← the idea, open questions, decision log
-docs/SUBMISSION.md ← video script + submission checklist
-factory/           ← the Software Factory (discover → compile → gates → repair → generate app)
-product/           ← generated city apps (citizen portal + staff console)
-demo/              ← video assets, screenshots, sample runs
+factory/           the software factory: discover → compile → cite-check → tests → assemble → gate → repair
+factory/console/   the factory console (onboarding: city → procedures → build & test → publish, then maintain)
+app/               the resident app the factory assembles for each city
+bundles/           per-city schemas and official-source snapshots produced by the factory
+docs/              spec, decision log, playbook, submission notes (each with a Japanese twin)
 ```
-
-## Event resources
-- Discord: https://discord.gg/cFj4xAjvD · Shisa AI $50 open-model credits (Qwen4 etc., side jobs only) · Stripe $250 credits
-- Organizer: "Software Factory takes more time than you expect", so scope ruthlessly
-
-## Rules we are unsure of
-The event page doesn't say whether pre-existing code is allowed. Everything here
-was started on event day; keep it that way, and commit often so the history shows it.
