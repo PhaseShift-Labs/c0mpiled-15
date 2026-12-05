@@ -60,6 +60,13 @@ export function validateRules(bundle: RequestType): void {
   }
   for (const field of bundle.intake) {
     if ((field.type === "enum") !== !!field.options) throw new Error(`Invalid options / 無効な選択肢: ${field.key}`);
+    if (field.option_labels) {
+      const options = new Set(field.options);
+      const labels = Object.keys(field.option_labels);
+      if (field.type !== "enum" || labels.length !== options.size || labels.some((key) => !options.has(key))) {
+        throw new Error(`Option labels must match enum options exactly / 選択肢のラベルは enum の値と一致する必要があります: ${field.key}`);
+      }
+    }
     if (documents.has(field.key)) throw new Error(`Duplicate intake/document key / 入力項目と書類のキーが重複: ${field.key}`);
   }
   for (const key of Object.values(bundle.form?.fields ?? {})) {

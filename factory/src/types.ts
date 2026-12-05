@@ -21,6 +21,7 @@ export const requestTypeSchema = z.object({
   })).nonempty(),
   intake: z.array(z.object({
     key: text, type: inputType, options: z.array(text).nonempty().optional(),
+    option_labels: z.record(text, localized).optional(),
     label: localized, required: z.boolean(), cite: text,
   })),
   rules: z.array(z.object({

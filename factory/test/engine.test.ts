@@ -178,6 +178,28 @@ test("unstated or variable fees are null rather than an invented zero", () => {
   assert.equal(requestTypeSchema.safeParse({ ...pattern, channels: [{ ...channel, fee_jpy: -1 }] }).success, false);
 });
 
+test("bilingual enum display labels preserve canonical values and match them exactly", () => {
+  const bundle = structuredClone(pattern);
+  const field = bundle.intake[0];
+  validateRules(bundle); // Previously compiled bundles may omit the display map.
+  const labels = { self: { en: "Myself", ja: "本人" }, proxy: { en: "Proxy", ja: "代理人" } };
+  field.option_labels = labels;
+  const localized = requestTypeSchema.parse(bundle);
+  validateRules(localized);
+  assert.deepEqual(localized.intake[0].option_labels, labels);
+  assert.equal(checkBundle(localized, { requester_relation: "proxy" }).outcome, "needs_documents");
+  assert.equal(checkBundle(localized, { requester_relation: "代理人" }).outcome, "incomplete");
+  field.option_labels = { self: labels.self };
+  assert.throws(() => validateRules(bundle), /match enum options exactly/);
+  field.option_labels = { self: labels.self, agent: labels.proxy };
+  assert.throws(() => validateRules(bundle), /match enum options exactly/);
+  field.option_labels = { ...labels, proxy: { ...labels.proxy, ja: " " } };
+  assert.equal(requestTypeSchema.safeParse(bundle).success, false);
+  field.option_labels = labels;
+  bundle.intake[1].option_labels = labels;
+  assert.throws(() => validateRules(bundle), /match enum options exactly/);
+});
+
 test("cited permit scope takes priority over missing facts and documents", () => {
   const permit = structuredClone(pattern);
   permit.kind = "permit";

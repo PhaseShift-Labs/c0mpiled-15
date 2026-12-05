@@ -30,6 +30,9 @@ variable, or denominated in another currency, and zero only when explicitly free
 Put verified fee conditions and amounts in their original currency in cited rule explanations. Never put a benefit
 payment amount in fee_jpy. Do not request account numbers or national ID numbers as demo intake facts.
 Use bilingual labels and explanations. Use snake_case keys for facts and documents, and kebab-case channel ids.
+For each enum intake field, emit option_labels: an object keyed by the exact canonical options, each
+with nonempty "en" and "ja" display labels grounded in the field's citation. Rules and facts use the
+canonical option values, never the display labels. Omit option_labels for other field types.
 Make intake fields required only if needed for all cases covered by your rules. Treat document keys as boolean facts
 (true means provided). A rule condition must be "always" or use intake keys in comparisons, e.g.
 "requester_relation == 'proxy'"; compare with == or != to string, boolean, or number literals; join with && or ||
