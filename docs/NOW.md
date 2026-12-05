@@ -41,6 +41,8 @@ AI may draft, but **check every expected answer against the page yourself**: the
 - **No new tools today** (gstack/GBrain): only revisit GBrain after 17:30 if a GBrain prize was announced at the opening.
 
 ## Status log · 状況ログ (newest first; one line each)
+- 15:25 Permit picked: **Shibuya 道路占用許可 (road occupancy permit), case: café 突出看板/日よけ** https://www.city.shibuya.tokyo.jp/kankyo/doro-kasen/doro-shinsei/senyo.html. Form is Excel (道路占用許可申請書.xlsx), so fill it as xlsx or render a PDF. Procedures: 住民票の写し + 児童手当 + 道路占用許可 (Shibuya), 児童手当 (Shinjuku, live).
+  許可は渋谷区「道路占用許可申請」（カフェの突出看板・日よけ）。区道のみ区が担当、都道・国道は他機関（out_of_scope のホールドアウトに使える）。警察の道路使用許可も別途必要。
 - 15:05 Factory builds the app: Yuki = parts library + shell (+ `app/COMPONENTS.md` by 16:00); Valli's factory gains `assemble` → `app/generated/<city>/`.
 - 15:00 Split: Valli = factory + runtime; Yuki = UI/UX core + city theme layer + holdouts + video/description.
 - 14:55 Plan set: A engine-first; threads engine/app ready.
