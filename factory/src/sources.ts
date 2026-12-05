@@ -49,8 +49,10 @@ export function officialUrl(input: string | URL): URL {
   const host = url.hostname;
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
       !(host.endsWith(".lg.jp") || host.endsWith(".gov") || host.endsWith(".go.jp") ||
-        // Japanese cities outside .lg.jp: city.<name>.<prefecture>.jp (e.g. www.city.shibuya.tokyo.jp).
-        /^(?:[a-z0-9-]+\.)*city\.[a-z0-9-]+\.[a-z]+\.jp$/.test(host))) {
+        // Japanese municipalities outside .lg.jp use the .jp geographic names reserved for local governments:
+        // city|town|vill.<name>.jp (e.g. www.city.sendai.jp) and city|town|vill.<name>.<prefecture>.jp
+        // (e.g. www.city.shibuya.tokyo.jp).
+        /^(?:[a-z0-9-]+\.)*(?:city|town|vill)\.[a-z0-9-]+(?:\.[a-z]+)?\.jp$/.test(host))) {
     throw new Error("Expected an official HTTPS municipal URL / 自治体公式の HTTPS URL が必要です");
   }
   return url;

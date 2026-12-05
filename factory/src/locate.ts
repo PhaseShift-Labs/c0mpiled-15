@@ -6,8 +6,11 @@ export type LocatedCity = {
   guides: { title: string; url: string }[];
 };
 
-const prefectures = ["tokyo", "osaka", "kyoto", "kanagawa", "saitama", "chiba", "aichi", "hyogo", "fukuoka", "hokkaido",
-  "miyagi", "hiroshima", "shizuoka", "ibaraki", "nara", "okinawa"];
+const prefectures = ["hokkaido", "aomori", "iwate", "miyagi", "akita", "yamagata", "fukushima", "ibaraki", "tochigi",
+  "gunma", "saitama", "chiba", "tokyo", "kanagawa", "niigata", "toyama", "ishikawa", "fukui", "yamanashi", "nagano", "gifu",
+  "shizuoka", "aichi", "mie", "shiga", "kyoto", "osaka", "hyogo", "nara", "wakayama", "tottori", "shimane", "okayama",
+  "hiroshima", "yamaguchi", "tokushima", "kagawa", "ehime", "kochi", "fukuoka", "saga", "nagasaki", "kumamoto", "oita",
+  "miyazaki", "kagoshima", "okinawa"];
 const states = ["ma", "ny", "ca", "tx", "il", "wa", "pa", "fl", "oh", "ga", "nc", "mi", "va", "co", "or", "az"];
 
 const guideWords = /引っ越し|転入|届出|手続|くらし|暮らし|子育て|妊娠|出産|開業|創業|税|ライフイベント|\bmoving\b|permit|licen[cs]e|\bservices?\b|residents?|\bapply\b|life events?/i;
@@ -20,8 +23,10 @@ function candidates(slug: string, country: string): string[] {
   const compact = slug.replaceAll("-", "");
   if (/^(japan|jp|日本)$/i.test(country.trim())) {
     return [
-      `https://www.city.${compact}.lg.jp/`, `https://www.${compact}.lg.jp/`,
+      // Large cities usually use city.<name>.jp (Sendai, Nagoya, Sapporo); others .lg.jp or city.<name>.<pref>.jp.
+      `https://www.city.${compact}.lg.jp/`, `https://www.city.${compact}.jp/`, `https://www.${compact}.lg.jp/`,
       ...prefectures.map((pref) => `https://www.city.${compact}.${pref}.jp/`),
+      ...prefectures.map((pref) => `https://www.town.${compact}.${pref}.jp/`),
     ];
   }
   if (/^(united states|usa?|us|america)$/i.test(country.trim())) {
@@ -63,7 +68,10 @@ export async function locateCity(name: string, country: string, fetcher: typeof 
     const html = await response.text();
     const $ = load(html);
     const text = `${$("title").text()} ${$('meta[property="og:site_name"]').attr("content") ?? ""} ${$("img[alt]").map((_, el) => el.attribs.alt).get().join(" ")} ${$("body").text()}`;
-    if (!text.toLowerCase().includes(slug.replaceAll("-", " ")) && !text.toLowerCase().includes(slug.replaceAll("-", ""))) {
+    // A city|town|vill.<name>.* address is reserved for that municipality, which is evidence enough even when the
+    // page names the city only in Japanese (e.g. 仙台市). Other addresses must name the city on the page.
+    const reservedName = new RegExp(`(?:^|\\.)(?:city|town|vill)\\.${slug.replaceAll("-", "")}\\.`).test(final.hostname);
+    if (!reservedName && !text.toLowerCase().includes(slug.replaceAll("-", " ")) && !text.toLowerCase().includes(slug.replaceAll("-", ""))) {
       tried.push(candidate);
       continue;
     }

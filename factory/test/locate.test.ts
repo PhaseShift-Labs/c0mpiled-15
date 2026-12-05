@@ -37,16 +37,28 @@ test("locate verifies a US city on .gov, falls back to the home page as guide, a
   }));
   assert.deepEqual([boston.city, boston.name.en, boston.guides], ["boston", "City of Boston", [{ title: "City of Boston", url: "https://www.boston.gov/" }]]);
   // A site that doesn't name the city isn't accepted, and an unknown city says what happened.
-  await assert.rejects(locateCity("Atlantis", "Japan", site({ "https://www.city.atlantis.lg.jp/": { body: "<title>Other</title>" } })), /No official site found for Atlantis/);
+  await assert.rejects(locateCity("Atlantis", "Japan", site({ "https://www.city.atlantis.lg.jp/": { status: 404 }, "https://www.atlantis.lg.jp/": { body: "<title>Other</title>" } })), /No official site found for Atlantis/);
   await assert.rejects(locateCity("Paris", "France", site({})), /Unsupported country/);
   assert.equal(citySlug(" New York "), "new-york");
 });
 
-test("official URLs accept Japanese city.<name>.<prefecture>.jp sites and nothing broader", () => {
-  for (const ok of ["https://www.city.osaka.lg.jp/", "https://www.city.yokohama.kanagawa.jp/x", "https://city.kyoto.kyoto.jp/"]) officialUrl(ok);
-  for (const bad of ["https://city.example.jp/", "https://www.city.shibuya.tokyo.jp.evil.com/", "http://www.city.osaka.osaka.jp/"]) {
+test("official URLs accept the .jp names reserved for municipalities and nothing broader", () => {
+  for (const ok of ["https://www.city.osaka.lg.jp/", "https://www.city.yokohama.kanagawa.jp/x", "https://city.kyoto.kyoto.jp/",
+    "https://www.city.sendai.jp/", "https://www.town.hakone.kanagawa.jp/", "https://www.vill.example.nagano.jp/"]) officialUrl(ok);
+  for (const bad of ["https://www.city.shibuya.tokyo.jp.evil.com/", "http://www.city.osaka.osaka.jp/", "https://sendai.jp/",
+    "https://www.city-sendai.jp/", "https://city.sendai.com/", "https://www.mycity.sendai.jp/"]) {
     assert.throws(() => officialUrl(bad), /official/, bad);
   }
+});
+
+test("a designated city on city.<name>.jp is found even when its page names it only in Japanese", async () => {
+  const fetcher = site({
+    "https://www.city.sendai.lg.jp/": { status: 404 },
+    "https://www.city.sendai.jp/": { body: `<title>仙台市</title><main><a href="/kurashi/index.html">くらしの情報</a></main>` },
+  });
+  const found = await locateCity("Sendai", "Japan", fetcher);
+  assert.equal(found.home, "https://www.city.sendai.jp/");
+  assert.equal(found.name.ja, "仙台市");
 });
 
 test("a page already cached for the city keeps its procedure slug, so its frozen tests are reused", async (t) => {

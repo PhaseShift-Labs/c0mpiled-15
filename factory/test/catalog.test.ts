@@ -27,6 +27,19 @@ test("catalog lists official procedure pages from a city index, ignoring navigat
   assert.deepEqual((await catalog("https://www.boston.gov/pay-and-apply", boston)).map((e) => e.proc), ["short-form-permit"]);
 });
 
+test("catalog drops site-wide navigation repeated on the home page and lists procedure-like pages first", async () => {
+  const nav = `<div class="top"><a href="/sitemap.html">サイトマップ</a><a href="/foreign/index.html">Foreign Language</a></div>`;
+  const pages: Record<string, string> = {
+    "https://www.city.sendai.jp/": `${nav}<a href="/kurashi/index.html">くらし</a>`,
+    "https://www.city.sendai.jp/kurashi/index.html": `${nav}<div>
+      <a href="/kurashi/news/gomi.html">年末年始のごみ収集</a>
+      <a href="/kurashi/shimin/tennyu.html">転入届の手続き</a></div>`,
+  };
+  const fetcher = (async (input: URL) => new Response(pages[input.href] ?? "", { status: pages[input.href] ? 200 : 404 })) as typeof fetch;
+  const list = await catalog("https://www.city.sendai.jp/kurashi/index.html", fetcher);
+  assert.deepEqual(list.map((e) => e.title), ["転入届の手続き", "年末年始のごみ収集"]);
+});
+
 test("build streams stage events the factory console can draw live", async (t) => {
   const root = mkdtempSync(join(process.env.DELTA_SCRATCH_DIR || tmpdir(), "events-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
