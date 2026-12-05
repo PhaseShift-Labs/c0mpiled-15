@@ -45,14 +45,33 @@ function htmlText(markup: string): string {
 }
 
 /**
- * Government domains: hosts only governments can register. Japan's .lg.jp / .go.jp and the .jp names reserved for
- * municipalities (city|town|vill.<name>[.<prefecture>].jp), US .gov, and national government second-level domains
- * elsewhere (gov.uk, gouv.fr, gob.es, govt.nz, gov.au, gc.ca, …).
+ * Second-level domains that only a government can register, by country. Explicit rather than a pattern: a broad
+ * rule like "go.<cc>" would also accept ordinary domains in countries where that name is not reserved (e.g. go.it).
+ * Countries where municipalities use ordinary domains (Germany, most of Canada, French communes) are deliberately
+ * absent: their official status needs another source of proof.
  */
+const governmentSuffixes = [
+  // Japan: national and local government, plus the LGWAN-era lg.jp used by municipalities
+  "go.jp", "lg.jp",
+  // United Kingdom (includes councils), Ireland
+  "gov.uk", "gov.ie",
+  // Asia-Pacific
+  "gov.au", "govt.nz", "gov.sg", "gov.hk", "gov.tw", "gov.cn", "gov.my", "gov.ph", "gov.in", "go.kr", "go.th", "go.id",
+  // Europe
+  "gouv.fr", "gob.es", "gov.it", "gov.pt", "gov.pl", "gv.at", "admin.ch", "europa.eu",
+  // Americas (US .gov is a whole top-level domain, below)
+  "gc.ca", "gouv.qc.ca", "gob.mx", "gov.br", "gob.ar", "gob.cl", "gob.pe", "gov.co",
+  // Middle East and Africa
+  "gov.il", "gov.tr", "gov.sa", "gov.ae", "gov.eg", "gov.za", "gov.ng", "go.ke", "go.tz",
+];
+
+/** Domains only a government can hold: the official-evidence boundary for every source the factory reads. */
 export function isGovernmentHost(host: string): boolean {
-  return host.endsWith(".lg.jp") || host.endsWith(".gov") || host.endsWith(".go.jp") || host.endsWith(".gc.ca") ||
+  return host.endsWith(".gov") ||
+    governmentSuffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`)) ||
+    // Names reserved for municipalities: Japan city|town|vill.<name>[.<prefecture>].jp, Italy comune.<name>.<prov>.it
     /^(?:[a-z0-9-]+\.)*(?:city|town|vill)\.[a-z0-9-]+(?:\.[a-z]+)?\.jp$/.test(host) ||
-    /\.(?:gov|gouv|gob|govt|gv|go|government)\.[a-z]{2}$/.test(host);
+    /^(?:[a-z0-9-]+\.)*comune\.[a-z0-9-]+\.[a-z]{2}\.it$/.test(host);
 }
 
 export function officialUrl(input: string | URL): URL {

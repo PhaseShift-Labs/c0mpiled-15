@@ -45,9 +45,14 @@ test("a suggested page that doesn't name the place is rejected", async () => {
 });
 
 test("government domains worldwide are official; lookalikes are not", () => {
-  for (const host of ["www.london.gov.uk", "www.paris.fr.gouv.fr", "www.toronto.gc.ca", "www.city.sendai.jp", "nyc.gov", "www.wellington.govt.nz"]) {
+  for (const host of ["www.london.gov.uk", "www.service-public.gouv.fr", "www.canada.gc.ca", "www.city.sendai.jp", "nyc.gov",
+    "wellington.govt.nz", "www.cityofsydney.nsw.gov.au", "www.seoul.go.kr", "www.comune.milano.mi.it", "www.city.shibuya.tokyo.jp",
+    "www.digital.go.jp", "www.city.yokohama.lg.jp"]) {
     assert.ok(isGovernmentHost(host), host);
   }
-  for (const host of ["london.ca", "gov.uk.example.com", "www.gouvernement.fr", "london.org"]) assert.equal(isGovernmentHost(host), false, host);
+  for (const host of ["london.ca", "toronto.ca", "berlin.de", "gov.uk.example.com", "www.gouvernement.fr", "london.org",
+    "shop.go.it", "go.com", "www.mycity.sendai.jp", "comune.milano.it.example.com"]) {
+    assert.equal(isGovernmentHost(host), false, host);
+  }
   assert.throws(() => officialUrl("https://london.ca/"), /official/);
 });
