@@ -30,9 +30,11 @@ export async function build(root: string, city: string, procedures: { proc: stri
     log(`${ok ? "✓" : "✗"} ${id} · ${stage}: ${detail}`);
     return ok;
   };
-  const attempt = async (id: string, stage: string, run: () => Promise<string>) => {
+  // A stage passes only if it says so: a returned "fail" or "not scored" is a red step, not a green one.
+  const attempt = async (id: string, stage: string, run: () => Promise<string | { ok: boolean; detail: string }>) => {
     try {
-      return step(id, stage, true, await run());
+      const result = await run();
+      return typeof result === "string" ? step(id, stage, true, result) : step(id, stage, result.ok, result.detail);
     } catch (error) {
       return step(id, stage, false, error instanceof Error ? error.message.split("\n")[0] : String(error));
     }
@@ -40,7 +42,10 @@ export async function build(root: string, city: string, procedures: { proc: stri
   const compiled: string[] = [];
   for (const { proc, url } of procedures) {
     const id = requestId.parse(`${city}/${proc}`);
-    if (!await attempt(id, "discover", async () => {
+    // Reuse an existing snapshot: rediscovering would drop reference PDFs configured when it was first cached.
+    if (existsSync(repoPath(root, `sources/${id}/source.json`))) {
+      step(id, "discover", true, "existing cached snapshot kept");
+    } else if (!await attempt(id, "discover", async () => {
       const { files, theme, themeError } = await discover(root, id, url, deps.fetcher ?? fetch, [], deps.translate);
       return `${Object.keys(files).length} source file(s); city identity: ${theme ? `${theme.city.en} / ${theme.city.ja}` : themeError}`;
     })) continue;
@@ -62,7 +67,8 @@ export async function build(root: string, city: string, procedures: { proc: stri
       await attempt(id, "gate (G1 + typecheck + hidden tests)", async () => {
         const ok = await gate(root, id, false);
         const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
-        return `${ok ? "pass" : "fail"}${g2 ? ` · hidden ${g2.passed}/${g2.total}` : " · not scored"}`;
+        return { ok: ok && !!g2 && !g2.failed.length,
+          detail: `${ok ? "pass" : "fail"}${g2 ? ` · hidden ${g2.passed}/${g2.total}` : " · not scored"}` };
       });
       const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
       if (g2?.failed.length && !attributableToRules(g2.failed)) {
@@ -70,12 +76,14 @@ export async function build(root: string, city: string, procedures: { proc: stri
       } else if (g2?.failed.length) {
         await attempt(id, "repair", async () => {
           const result = await repair(root, id, deps.compiler(), () => gate(root, id, false), log);
-          return `${result.status}: ${result.before.passed}/${result.before.total}` +
-            (result.after ? ` → ${result.after.passed}/${result.after.total}` : "") + (result.green ? " (green)" : "");
+          return { ok: result.green, detail: `${result.status}: ${result.before.passed}/${result.before.total}` +
+            (result.after ? ` → ${result.after.passed}/${result.after.total}` : "") + (result.green ? " (green)" : "") };
         });
       }
     }
   }
+  // Without gates nothing is scored; say so rather than ending green.
+  if (!deps.runGates) for (const id of compiled) step(id, "gate", false, "not scored (--no-gate)");
   const at = new Date().toISOString();
   writeJson(root, `runs/${at.replaceAll(":", "-")}-build-${city}/build.json`, { run: at, city, steps });
   return steps;

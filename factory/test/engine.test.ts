@@ -378,5 +378,7 @@ test("one build command runs discover, blind authoring before compile, G1 and as
   assert.ok(steps.some((step) => step.stage === "compile + G1" && step.ok), failed.join("; "));
   assert.ok(steps.some((step) => step.stage === "assemble city app" && step.ok), failed.join("; "));
   assert.ok(existsSync(join(root, "app/generated/shibuya/city.json")));
+  assert.ok(steps.some((step) => step.stage === "gate" && !step.ok && /not scored/.test(step.detail)),
+    "an ungated build must not end green");
   assert.ok(readdirSync(join(root, "runs")).some((dir) => dir.endsWith("-build-shibuya")));
 });
