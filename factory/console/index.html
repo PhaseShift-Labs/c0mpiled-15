@@ -38,13 +38,15 @@ const T = {
     title: "CityAgent Factory", sub: "",
     build: "New city", lead: "",
     city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
-    cityName: "City", country: "Country", japan: "Japan", us: "United States",
+    cityName: "City", cityHint: "e.g. Shibuya, 仙台, London", choose: "Which one did you mean?", govBadge: "Official government domain",
+    noProcedures: "No procedure pages found on this guide. Try another guide above.",
+    notGov: "Not on a government domain — the factory can't use it as official evidence yet", notFound: (q) => `Couldn't find an official site for ${q}. Try adding the country (e.g. "London, Canada").`,
     locateHint: "Reads official government sites only.",
     find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select all", clear: "Clear", likely: (n) => `${n} likely procedure${n === 1 ? "" : "s"} selected`, officialPage: "Official page", more: "Options",
     fast: "Fast build: faster model, open the app first, test after", testingBg: "Testing in the background…", buildingApp: "Building…",
     gates: "Also test the app (needs the city app running)",
     start: (n) => `Build ${n} procedure${n === 1 ? "" : "s"}`, building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
-    emptyTitle: "Start with a city", empty: "Enter a city and country, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
+    emptyTitle: "Start with a city", empty: "Enter a city, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run", stopped: "Stopped" },
     run: "Factory run", cards: (n) => `${n} cards`, stepsDone: (d, n) => `${d} of ${n} steps done`, running: "The factory is working…",
@@ -64,13 +66,15 @@ const T = {
     title: "CityAgent Factory", sub: "",
     build: "新しい自治体", lead: "",
     city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
-    cityName: "都市名（ローマ字）", country: "国", japan: "日本", us: "アメリカ合衆国",
+    cityName: "自治体", cityHint: "例: 渋谷、仙台、London", choose: "どちらの自治体ですか？", govBadge: "政府のドメイン",
+    noProcedures: "この案内ページには手続きのページが見つかりませんでした。上で別の案内ページを選んでください。",
+    notGov: "行政専用ドメインではないため、公式資料として使えません", notFound: (q) => `${q}の公式サイトが見つかりませんでした。国名も入れてみてください（例: "London, Canada"）。`,
     locateHint: "公式の行政サイトだけを読み取ります。",
     find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "すべて選択", clear: "クリア", likely: (n) => `手続きと思われる${n}件を選択済み`, officialPage: "公式ページ", more: "オプション",
     fast: "高速ビルド：速いモデルでまずアプリを公開し、テストは後で実行", testingBg: "バックグラウンドで検証中…", buildingApp: "作成中…",
     gates: "アプリの検証も行う（自治体アプリの起動が必要）",
     start: (n) => `${n}件の手続きをつくる`, building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
-    emptyTitle: "自治体から始める", empty: "都市名と国を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
+    emptyTitle: "自治体から始める", empty: "自治体名を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行", stopped: "中断" },
     run: "ファクトリーの実行", cards: (n) => `カード${n}枚`, stepsDone: (d, n) => `${n}工程中${d}工程が完了`, running: "ファクトリーが作業中…",
@@ -297,7 +301,7 @@ function App() {
   const [state, setState] = useState({ cities: [], runs: [], logs: {} });
   const [city, setCity] = useState("");
   const [cityName, setCityName] = useState("Shibuya");
-  const [country, setCountry] = useState("Japan");
+  const [candidates, setCandidates] = useState([]);
   const [located, setLocated] = useState(null);
   const [locating, setLocating] = useState(false);
   const [entries, setEntries] = useState([]);
@@ -437,15 +441,30 @@ function App() {
   const layoutKey = graph.nodes.map((n) => `${n.id}@${Math.round(n.position.x)},${Math.round(n.position.y)}`).join("|");
   useEffect(() => { const on = () => flow.current?.fitView({ padding: 0.12, maxZoom: 1.1 }); addEventListener("resize", on); return () => removeEventListener("resize", on); }, []);
 
+  function useLocated(body) {
+    // The slug is for the API and builds; the field keeps what the person typed, tidied up.
+    setLocated(body); setCandidates([]); setGuideUrl(null); setCity(body.city); setEntries(body.entries); setPicked(preselect(body.entries));
+    setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
+  }
   async function locate() {
-    setError(""); setEntries([]); setPicked(new Set()); setLocated(null); setLocating(true);
+    const query = titleCase(cityName.trim());
+    setError(""); setEntries([]); setPicked(new Set()); setLocated(null); setCandidates([]); setLocating(true); setCityName(query);
     try {
-      const r = await fetch("/api/locate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: cityName, country }) });
+      const r = await fetch("/api/resolve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }) });
       const body = await r.json();
       if (!r.ok) return setError(body.error);
-      // The slug is for the API and builds; the field keeps what the person typed, tidied up.
-      setLocated(body); setGuideUrl(null); setCity(body.city); setEntries(body.entries); setPicked(preselect(body.entries)); setCityName(titleCase(cityName));
-      setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
+      if (body.selected) return useLocated(body.selected);
+      if (!body.candidates.length) return setError(t.notFound(query));
+      setCandidates(body.candidates);
+    } finally { setLocating(false); }
+  }
+  async function choose(candidate) {
+    setError(""); setLocating(true);
+    try {
+      const r = await fetch("/api/select", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ home: candidate.home }) });
+      const body = await r.json();
+      if (!r.ok) return setError(body.error);
+      useLocated(body);
     } finally { setLocating(false); }
   }
   async function chooseGuide(url) {
@@ -494,21 +513,25 @@ function App() {
   <aside className="panel left glass">
     <h2>${t.build}</h2>
     ${t.lead && html`<p className="lead">${t.lead}</p>`}
-    <label className="field"><span>${t.cityName}</span><input id="cityName" type="text" value=${cityName}
+    <label className="field"><span>${t.cityName}</span><input id="cityName" type="text" value=${cityName} placeholder=${t.cityHint}
       onInput=${(e) => setCityName(e.target.value)} onBlur=${() => setCityName(titleCase(cityName))}
-      onKeyDown=${(e) => { if (e.key === "Enter") { setCityName(titleCase(cityName)); locate(); } }} /></label>
-    <label className="field"><span>${t.country}</span>
-      <select id="country" value=${country} onChange=${(e) => setCountry(e.target.value)}>
-        <option value="Japan">${t.japan}</option><option value="United States">${t.us}</option>
-      </select></label>
+      onKeyDown=${(e) => { if (e.key === "Enter") locate(); }} /></label>
     <div className="row"><button className=${`btn big block ${located ? "soft" : "primary"}`} disabled=${locating || !cityName.trim()} onClick=${locate}>${locating ? t.finding : t.find}</button></div>
     <p className="hint">${t.locateHint}</p>
+    ${candidates.length > 0 && html`<h2>${t.choose}</h2><div className="choices">${candidates.map((c) => html`<div className=${`choice ${c.official === "government-domain" ? "" : "disabled"}`} key=${c.home}>
+        <b>${lang === "ja" && c.name.local ? `${c.name.local} · ${c.country}` : c.label}</b>
+        <a className="hint" href=${c.home} target="_blank" rel="noopener">${new URL(c.home).hostname} <${Icon} name="ext" /></a>
+        ${c.official === "government-domain"
+          ? html`<div className="row between"><span className="pill passed">${t.govBadge}</span><button className="btn soft" disabled=${locating} onClick=${() => choose(c)}>${lang === "ja" ? "選ぶ" : "Choose"}</button></div>`
+          : html`<p className="hint">${t.notGov}</p>`}
+      </div>`)}</div>`}
     ${located && html`<div className="found">${t.site}: <a href=${located.home} target="_blank" rel="noopener"><b>${(lang === "ja" ? located.name?.ja ?? located.name?.en : located.name?.en ?? located.name?.ja) ?? located.home}</b></a></div>
       ${located.guides.length > 1 && html`<label className="field"><span>${t.guide}</span>
         <select id="guide" onChange=${(e) => { setGuideUrl(e.target.value); chooseGuide(e.target.value); }}>
           ${located.guides.map((g) => html`<option key=${g.url} value=${g.url}>${g.title}</option>`)}
         </select></label>
         <a className="hint guide-link" href=${guideUrl ?? located.guides[0].url} target="_blank" rel="noopener">${t.officialPage} <${Icon} name="ext" /></a>`}`}
+    ${located && !locating && entries.length === 0 && html`<p className="hint" role="status">${t.noProcedures}</p>`}
     ${entries.length > 0 && html`<div className="row between" style=${{ marginTop: 20 }}><h2 style=${{ margin: 0 }}>${t.pick} (${picked.size})</h2>
         <span className="row" style=${{ gap: 6, margin: 0 }}>
           <button className="btn" onClick=${() => setPicked(new Set(entries.slice(0, 24).map((e) => e.url)))}>${t.pickAll}</button>

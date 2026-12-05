@@ -6,6 +6,7 @@ import { catalog } from "./catalog.ts";
 import { triageProcedures } from "./triage.ts";
 import { anthropicCompiler } from "./model.ts";
 import { locateCity } from "./locate.ts";
+import { resolveCity, type CityCandidate } from "./resolve.ts";
 import { createRuntime } from "./runtime.ts";
 import { officialUrl } from "./sources.ts";
 import { repoPath } from "./storage.ts";
@@ -80,6 +81,8 @@ export function withCachedSlugs<T extends { proc: string; url: string }>(entries
 export function startConsole(root: string, port = 3300) {
   // Catalog results this console has offered: a build may only use procedures picked from them.
   const offered = new Map<string, string>();
+  // Candidates this console has resolved: only these can be selected (government domains only).
+  const resolved = new Map<string, CityCandidate>();
   // Pre-select the real procedures: one model call when a key is set, title words otherwise.
   const triage = <T extends { title: string; url: string }>(entries: T[]) =>
     triageProcedures(entries, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined);
@@ -128,6 +131,14 @@ export function startConsole(root: string, port = 3300) {
     return readFileSync(path, "utf8").split("\n").filter(Boolean).flatMap((line) => {
       try { return [JSON.parse(line)]; } catch { return []; }
     });
+  }
+
+  /** The located-city payload the page already understands, for a chosen candidate. */
+  async function select(c: CityCandidate) {
+    const guides = c.guides.length ? c.guides : [{ title: c.name.local ?? c.name.en ?? c.label, url: c.home }];
+    const entries = await triage(withCachedSlugs(await catalog(guides[0].url).catch(() => []), cachedSlugs(root, c.slug)));
+    for (const entry of entries) offered.set(entry.url, entry.proc);
+    return { city: c.slug, home: c.home, label: c.label, name: { en: c.name.en, ja: c.name.local }, guides, entries };
   }
 
   const server = createServer(async (req, res) => {
@@ -185,6 +196,28 @@ export function startConsole(root: string, port = 3300) {
         const entries = await triage(withCachedSlugs(await catalog(located.guides[0].url).catch(() => []), cachedSlugs(root, located.city)));
         for (const entry of entries) offered.set(entry.url, entry.proc);
         return send(res, 200, { ...located, entries });
+      }
+      if (req.method === "POST" && url.pathname === "/api/resolve") {
+        // One free-text city (any language). The model proposes places; resolveCity verifies every home page.
+        const body = await readBody(req) as { query?: unknown };
+        if (typeof body?.query !== "string" || !body.query.trim() || body.query.length > 80) {
+          return send(res, 400, { error: "city required / 都市名が必要です" });
+        }
+        const candidates = await resolveCity(body.query, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined);
+        for (const c of candidates) resolved.set(c.home, c);
+        // A single government-domain match goes straight to its procedures; otherwise the person chooses.
+        const only = candidates.length === 1 && candidates[0].official === "government-domain";
+        return send(res, 200, { candidates, selected: only ? await select(candidates[0]) : undefined });
+      }
+      if (req.method === "POST" && url.pathname === "/api/select") {
+        const body = await readBody(req) as { home?: unknown };
+        const candidate = typeof body?.home === "string" ? resolved.get(body.home) : undefined;
+        if (!candidate) return send(res, 400, { error: "Unknown city; search again / もう一度検索してください" });
+        // Choosing says which city was meant; it never turns a non-government site into official evidence.
+        if (candidate.official !== "government-domain") {
+          return send(res, 409, { error: "Not on a government domain; the factory can't use it as official evidence yet / 行政専用ドメインではないため、公式資料として使えません" });
+        }
+        return send(res, 200, await select(candidate));
       }
       if (req.method === "POST" && url.pathname === "/api/catalog") {
         const body = await readBody(req) as { url?: unknown; city?: unknown };
