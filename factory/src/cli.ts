@@ -4,6 +4,8 @@ import { amendSources } from "./amend.ts";
 import { assemble } from "./assemble.ts";
 import { build } from "./build.ts";
 import { catalog } from "./catalog.ts";
+import { explore } from "./explore.ts";
+import { resolveCity } from "./resolve.ts";
 import { cityIssues } from "./issues.ts";
 import { startConsole } from "./console.ts";
 import { gate } from "./gate.ts";
@@ -91,6 +93,28 @@ async function main() {
     console.log(`Factory console / ファクトリーコンソール: http://127.0.0.1:${port}/`);
     return;
   }
+  if (command === "explore" && city) {
+    // explore <city-or-home-url> [--goal "<text>"] [--json]
+    const args = process.argv.slice(4);
+    const goalAt = args.indexOf("--goal");
+    const goal = goalAt >= 0 ? args[goalAt + 1] : undefined;
+    const json = args.includes("--json");
+    const model = process.env.ANTHROPIC_API_KEY ? anthropicCompiler({ fast: true }) : undefined;
+    let home = city;
+    if (!/^https:\/\//.test(city)) {
+      const found = (await resolveCity(city, model)).find((c) => c.official === "government-domain" && !c.blocked);
+      if (!found) throw new Error(`No official site found for ${city} / 公式サイトが見つかりません`);
+      home = found.home;
+    }
+    const started = Date.now();
+    const result = await explore(home, { model, goal, onProgress: json ? undefined : (e) => {
+      if (e.kind === "found") console.error(`  found  ${e.title} · ${e.url}`);
+    } });
+    if (json) { console.log(JSON.stringify(result, null, 2)); return; }
+    console.log(`${home} · visited ${result.visited} page(s)${result.sitemap ? " (sitemap used)" : ""} · ${result.procedures.length} procedure(s) · ${Math.round((Date.now() - started) / 1000)} s`);
+    for (const p of result.procedures) console.log(`- [${p.life_event}] ${p.title}\n    ${p.reason}\n    "${p.evidence}"\n    ${p.url}`);
+    return;
+  }
   if (command === "catalog" && city && proc && !source) {
     slug.parse(city);
     // JSON on stdout so the factory console can offer the list; proc holds the index URL here.
@@ -172,6 +196,7 @@ async function main() {
   npm run factory -- amend <city> <proc> (--url <official-url> | --note <text> | --pdf <file> | --image <file>)
   npm run factory -- issues <city>
   npm run factory -- console
+  npm run factory -- explore <city-or-home-url> [--goal "<situation>"] [--json]
   npm run factory -- catalog <city> <official-index-url>
   npm run factory -- build <city> <proc>=<official-url>... [--no-gate] [--fast] [--tests-first]
   npm run factory -- journey <public-journey-name>`;
