@@ -42,7 +42,7 @@ const T = {
     find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select up to 12", more: "Options",
     gates: "Also test the app (needs the city app running)",
     start: "Build the app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open the app",
-    emptyTitle: "Nothing built yet", empty: "Choose a city to start. Each step appears here as the factory works.",
+    emptyTitle: "Start with a city", empty: "Enter a city and country, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run" },
     run: "Factory run", cards: (n) => `${n} cards`, stepsDone: (d, n) => `${d} of ${n} steps done`, running: "The factory is working…",
@@ -67,7 +67,7 @@ const T = {
     find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "オプション",
     gates: "アプリの検証も行う（自治体アプリの起動が必要）",
     start: "アプリをつくる", building: "作成中…", runs: "実行履歴", apps: "自治体アプリ", open: "アプリを開く",
-    emptyTitle: "まだ何もつくっていません", empty: "自治体を選んで始めてください。ファクトリーの各工程がここに表示されます。",
+    emptyTitle: "自治体から始める", empty: "都市名と国を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行" },
     run: "ファクトリーの実行", cards: (n) => `カード${n}枚`, stepsDone: (d, n) => `${n}工程中${d}工程が完了`, running: "ファクトリーが作業中…",
@@ -183,7 +183,6 @@ function Card({ data }) {
   if (data.icon === "app") {
     return html`<div className=${`card app ${data.status} ${data.selected ? "selected" : ""}`} style=${data.accent ? { "--accent": data.accent } : null}>
       <${Handle} type="target" position=${data.vertical ? Position.Top : Position.Left} style=${{ opacity: 0 }} />
-      <div className="accent-bar"></div>
       <div className="head" style=${{ paddingLeft: 6 }}>
         ${data.logo ? html`<img className="emblem" src=${data.logo} alt="" />` : html`<span className="ico" style=${{ "--c": color }}><${Icon} name="app" /></span>`}
       </div>
@@ -253,6 +252,8 @@ function App() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [runDir, setRunDir] = useState(null);
+  // After Build, follow the new run for that city; until then the canvas shows the start screen, not an old run.
+  const [follow, setFollow] = useState(null);
   const [focus, setFocus] = useState(null);
   const [selected, setSelected] = useState(null);
   const [schemaId, setSchemaId] = useState(null);
@@ -269,7 +270,9 @@ function App() {
   const refresh = useCallback(() => fetch("/api/state").then((r) => r.json()).then(setState).catch(() => {}), []);
   useEffect(() => { refresh(); const id = setInterval(refresh, 1500); return () => clearInterval(id); }, [refresh]);
 
-  const run = state.runs.find((r) => r.dir === runDir) ?? state.runs[0];
+  const run = runDir ? state.runs.find((r) => r.dir === runDir)
+    : follow ? state.runs.find((r) => r.city === follow.city && Date.parse(r.events[0]?.at ?? "") >= follow.since - 5_000)
+    : undefined;
   const summary = useMemo(() => run ? summarize(run.events) : null, [run]);
   const cityInfo = state.cities.find((c) => c.city === summary?.city);
   const runProcs = (cityInfo?.procedures ?? []).filter((p) => summary?.procedures.includes(p.id));
@@ -359,6 +362,7 @@ function App() {
       const body = await r.json();
       if (!r.ok) return setError(body.error);
       setLocated(body); setCity(body.city); setEntries(body.entries);
+      setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null);
     } finally { setLocating(false); }
   }
   async function chooseGuide(url) {
@@ -376,6 +380,7 @@ function App() {
     setBusy(false);
     if (!r.ok) return setError(body.error);
     setRunDir(null); setFocus(null); setSelected(null); setSchemaId(null);
+    setFollow({ city: body.city ?? city, since: Date.now() });
     setTimeout(refresh, 600);
   }
 
@@ -431,7 +436,7 @@ function App() {
       <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
     </details>
     ${state.runs.length > 0 && html`<h2>${t.runs}</h2>
-    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFocus(null); setSelected(null); setSchemaId(null); }}>
+    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); }}>
       <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? r.city}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div>`}
   </aside>
   <main id="stage">

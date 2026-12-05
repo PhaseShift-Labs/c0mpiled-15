@@ -92,8 +92,10 @@ export async function locateCity(name: string, country: string, fetcher: typeof 
       if (url.hostname !== final.hostname || url.pathname === "/" || title.length < 2 || title.length > 40) return;
       if (!guideWords.test(title) && !guideWords.test(url.pathname)) return;
       // City life-event guides list the procedures for one situation; rank them first.
-      const rank = (/\/(contents\/case|life|lifeevent|kurashi)\b/i.test(url.pathname) ? 0 : 2)
-        - (/引っ越し|\bmoving\b|life event|ライフイベント/i.test(title) ? 1 : 0);
+      // A life-event title beats a life-event-looking path (e.g. Sendai's general /kurashi/ page mixes in news).
+      const rank = /引っ越し|\bmoving\b|life events?|ライフイベント/i.test(title) ? 0
+        : /\/(contents\/case|life|lifeevent)\b/i.test(url.pathname) ? 1
+        : /\/kurashi\b|手続|届出/i.test(`${url.pathname} ${title}`) ? 2 : 3;
       const prior = guides.get(url.href);
       if (!prior || rank < prior.rank) guides.set(url.href, { title, url: url.href, rank });
     });
