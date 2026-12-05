@@ -40,6 +40,34 @@ Compilation can reject one response and accept the next within the same millisec
 
 While verifying the two new child-allowance forms, text extraction found the full test name and address, but CoreGraphics rendered some Japanese characters blank. A minimal PDF reproduced the problem with a **subset of the variable Noto Sans JP font**. The runtime now embeds the full font. Both official forms were rendered again: the complete synthetic name and address appeared inside the claimant fields. This was a manual visual check in addition to the automated extraction test. Full embedding makes the downloaded PDF larger.
 
+### 5. Hidden tests exposed a permit scope that lived only in a quote
+
+Boston's Short-Form Building Permit compiled with **G1 23/23**, but its structural-work boundary existed only in citation text, with no typed intake field or rule. A resident doing structural work could be told the short form applied. The frozen hidden suite scored **2/8**. The engine added a typed, cited `out_of_scope` rule that runs before document checks, and now refuses to compile a permit without one (`6782d11`, SPEC "Permit preflight"). After recompiling, the **same frozen suite** scored **4/8** (G1 25/25). The fix was agent-made, not automatic repair; the tests did not change.
+
+### 6. The gate showed which part failed: rules or chat
+
+Scores then stalled, so the gate began recording, for each hidden failure, whether the **compiled rules alone** gave the expected decision (`rules_check`) and what the app showed (`observed`). Neither records hidden text. The remaining Boston and Shibuya child-allowance failures were all **chat-only** cases (`not_run`), and none showed a compiled-rule mismatch. Reading public source code then showed a contract mismatch: the test author expects a cited answer to a general question to count as `valid`, but the app labels it `guidance`. The rubric was fixed in `abd741f`. Repair recompiles only when a failure points at the rules, so it correctly did nothing here. **Open:** the next rerun (Boston 3/8, Shibuya child allowance 2/8) still fails chat-only cases. That's a measured result, not a pass.
+
+### 7. A public multi-turn journey caught a chat that threw away a proven result
+
+The public Boston journey replays three turns in one browser: missing documents, a follow-up, then a scope correction. On the app at that time it scored **1/3**, because a cited `needs_documents` check was replaced by a generic refusal whenever the model's final message was malformed. After app fix `bd56521`, the same journey passed **3/3** (`npm run factory -- journey boston-short-form`). These were agent-assisted fixes. (Shinjuku's hidden suite later moved from **4/8** to **5/8**, but that rerun is not attributed to this fix.)
+
+### 8. City apps were named after their slugs
+
+The generated Boston and Shinjuku apps showed `boston` and `shinjuku`, because only Shibuya's identity had been discovered, and that discovery was hard-coded. Discovery now reads each city's official homepage for its English and Japanese names, emblem, brand colours (at least 3:1 contrast on white) and main language. A name in only one language is completed with a translation labelled `translated`. Assembly refuses to build a city app without a discovered identity (`4417002`). Live: Shibuya City / 渋谷区, Shinjuku City / 新宿区, City of Boston.
+
+## Results across cities (frozen hidden suites, same suite on each rerun)
+
+| Procedure | G1 quotes | Hidden suite |
+|---|---|---|
+| Shibuya residence certificate | 23/23 | 7/8 |
+| Shibuya child allowance | 15/15 | 3/8 → 2/8 after a chat change; open |
+| Shinjuku child allowance | 25/25 | 4/8 → 5/8 |
+| Boston short-form building permit | 23/23 → 25/25 | 2/8 → 4/8 (scope rule), 3/8 on the latest rubric |
+| Shibuya moving-in (Japanese / foreign residents) | 17/17 | suites frozen before compile; scoring pending |
+
+Hidden scores are reported as measured, including regressions. None is claimed as a green gate.
+
 ## Live Shibuya proof
 
 - At **15:39 JST**, the live compile on the official residence-certificate source passed **G1: 23/23 citations present verbatim** (`2026-12-05T06:39:02.665Z`). Assembly emitted one page plus its registry. No rejected attempt was observed in this live run.
