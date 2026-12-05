@@ -65,6 +65,8 @@ export const gateReportSchema = z.object({
       // Whether the compiled rules alone gave the expected outcome for the case's facts.
       // Separates a wrong compiled rule from a chat that fails to apply a correct one.
       rules_check: z.enum(["matched", "mismatched", "not_run"]).optional(),
+      // What the app showed (its data-outcome), so a wrong decision can be told apart from a refusal.
+      observed: z.string().max(40).optional(),
     })),
   }).optional(),
   g3_audit: z.object({ model: text, blocking: z.number().int().nonnegative(), advisory: z.number().int().nonnegative() }).optional(),

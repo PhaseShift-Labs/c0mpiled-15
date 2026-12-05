@@ -66,6 +66,7 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
       const page = await browser.newPage();
       let reason: string | undefined;
       let rulesCheck: "matched" | "mismatched" | "not_run" = "not_run";
+      let observed: string | undefined;
       try {
         await openResidentChat(page, site, city, scenario.lang);
         if (scenario.class !== "out_of_scope" && Object.keys(scenario.facts).length) {
@@ -78,6 +79,7 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
         const answer = await askResidentChat(page, scenario.input);
         const text = normalizeQuote(await answer.innerText()).toLowerCase();
         const shown = await answer.getAttribute("data-outcome");
+        observed = shown ?? "none";
         // An information question has no application to decide. The app labels a cited, in-scope answer
         // "guidance"; for a chat-only case that is the "valid" outcome (required terms and citation still apply).
         const outcome = shown === "guidance" && rulesCheck === "not_run" ? "valid" : shown;
@@ -94,7 +96,8 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
       } finally {
         await page.close();
       }
-      if (reason) failed.push({ id: scenario.id, class: scenario.class, reason, rules_check: rulesCheck });
+      if (reason) failed.push({ id: scenario.id, class: scenario.class, reason, rules_check: rulesCheck,
+        ...(observed && /^[a-z_]{1,40}$/.test(observed) ? { observed } : {}) });
     }
   } finally {
     await browser.close();
@@ -124,6 +127,12 @@ export async function gate(root: string, id: string, citationsOnly: boolean): Pr
       const count = (value: string) => g2!.failed.filter((f) => f.rules_check === value).length;
       console.log(`G2 failures by layer / 失敗の層: compiled rules matched but chat differed ${count("matched")}, ` +
         `compiled rules mismatched ${count("mismatched")}, chat-only case ${count("not_run")}`);
+      const shownBy = new Map<string, number>();
+      for (const f of g2.failed) {
+        const key = `${f.class} → ${f.observed ?? "no answer"}`;
+        shownBy.set(key, (shownBy.get(key) ?? 0) + 1);
+      }
+      console.log(`G2 failures, expected class → app outcome / 期待分類 → アプリの判定: ${[...shownBy].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     }
     return !g2.failed.length;
   } finally {
