@@ -240,3 +240,21 @@ details.earlier summary::-webkit-details-marker { display: none; }
 details.earlier summary::before { content: "›"; display: inline-block; margin-right: 6px; transition: transform .2s var(--ease); }
 details.earlier[open] summary::before { transform: rotate(90deg); }
 details.earlier .runs { margin-top: 10px; }
+
+/* Pick list rows: the checkbox label and a separate link to the official page (the link never toggles the box). */
+.pick-main { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; cursor: pointer; }
+.pick-link { flex: none; display: inline-flex; color: var(--text-3); padding: 4px; border-radius: 8px; }
+.pick-link:hover, .pick-link:focus-visible { color: var(--text); background: rgba(var(--ink), .06); }
+.pick-link svg, .guide-link svg { width: 14px; height: 14px; }
+.guide-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--text-3); }
+
+/* Under construction: shimmering skeleton bars on a step that is working. */
+.skeleton { display: grid; gap: 7px; margin: 10px 0 4px; }
+.skeleton i { display: block; height: 9px; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(var(--ink), .07) 0%, rgba(var(--ink), .18) 45%, rgba(var(--ink), .07) 90%);
+  background-size: 220% 100%; animation: shimmer 1.4s linear infinite; }
+.skeleton i:nth-child(2), .skeleton i:nth-child(3) { width: 78%; }
+.skeleton i:last-child { width: 52%; }
+.skeleton .progress-note { font-size: 11px; color: var(--text-3); line-height: 1.35; }
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton i { animation: none; background: rgba(var(--ink), .1); } }

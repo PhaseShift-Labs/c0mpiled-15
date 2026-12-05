@@ -40,9 +40,10 @@ const T = {
     city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
     cityName: "City", country: "Country", japan: "Japan", us: "United States",
     locateHint: "Reads official government sites only.",
-    find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select up to 12", more: "Options",
+    find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select all", clear: "Clear", likely: (n) => `${n} likely procedure${n === 1 ? "" : "s"} selected`, officialPage: "Official page", more: "Options",
+    fast: "Fast build: faster model, open the app first, test after", testingBg: "Testing in the background…", buildingApp: "Building…",
     gates: "Also test the app (needs the city app running)",
-    start: "Build the app", building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
+    start: (n) => `Build ${n} procedure${n === 1 ? "" : "s"}`, building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
     emptyTitle: "Start with a city", empty: "Enter a city and country, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run", stopped: "Stopped" },
@@ -65,9 +66,10 @@ const T = {
     city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
     cityName: "都市名（ローマ字）", country: "国", japan: "日本", us: "アメリカ合衆国",
     locateHint: "公式の行政サイトだけを読み取ります。",
-    find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "オプション",
+    find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "すべて選択", clear: "クリア", likely: (n) => `手続きと思われる${n}件を選択済み`, officialPage: "公式ページ", more: "オプション",
+    fast: "高速ビルド：速いモデルでまずアプリを公開し、テストは後で実行", testingBg: "バックグラウンドで検証中…", buildingApp: "作成中…",
     gates: "アプリの検証も行う（自治体アプリの起動が必要）",
-    start: "アプリをつくる", building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
+    start: (n) => `${n}件の手続きをつくる`, building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
     emptyTitle: "自治体から始める", empty: "都市名と国を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行", stopped: "中断" },
@@ -112,6 +114,8 @@ function cityFromUrl(value) {
 }
 
 function stageKey(stage) {
+  // The fast build announces the app as soon as all schemas are assembled; tests follow in the background.
+  if (stage === "app ready") return "assemble";
   for (const key of ["discover", "author", "compile", "gate", "repair", "assemble"]) if (stage.startsWith(key)) return key;
   return stage;
 }
@@ -199,6 +203,8 @@ function friendly(key, detail, lang, status) {
   if (key === "compile" && (m = detail.match(/(\d+)\/(\d+) citations verbatim/))) {
     return ja ? `公式ページとの照合 ${m[1]}/${m[2]}件` : `Checked ${m[1]} of ${m[2]} quotes against the official page`;
   }
+  // The fast build's "app ready" event carries the app URL; say so in words instead of showing the address.
+  if (key === "assemble" && /^https?:\/\//.test(detail)) return ja ? "アプリを公開しました（検証は継続中）" : "The app is ready (tests continue)";
   if (key === "assemble" && (m = detail.match(/(\d+) page\(s\)/))) {
     return ja ? `アプリを生成（手続き${m[1]}件）` : `Built the app (${m[1]} procedure${m[1] === "1" ? "" : "s"})`;
   }
@@ -228,14 +234,16 @@ function Card({ data }) {
         ${data.logo ? html`<img className="emblem" src=${data.logo} alt="" />` : html`<span className="ico" style=${{ "--c": color }}><${Icon} name="app" /></span>`}
       </div>
       <div className="title" style=${{ paddingLeft: 6 }}>${data.title}</div>
-      <div className="desc" style=${{ paddingLeft: 6 }}>${data.detail}</div>
+      ${data.status === "started" ? html`<div className="skeleton" aria-label=${t.buildingApp} style=${{ paddingLeft: 6 }}><i></i><i></i></div>` : html`<div className="desc" style=${{ paddingLeft: 6 }}>${data.detail}</div>`}
       <div className="foot" style=${{ paddingLeft: 6 }}><span className="meta">${data.kicker}</span><span className=${`pill ${data.status}`}>${t.status[data.status]}</span></div>
     </div>`;
   }
   return html`<div className=${`card ${data.status} ${data.selected ? "selected" : ""}`}>
     <${Handle} type="target" position=${data.vertical ? Position.Top : Position.Left} style=${{ opacity: 0 }} />
     <div className="head"><span className="ico" style=${{ "--c": color }}><${Icon} name=${data.icon} /></span><div className="title">${data.title}</div></div>
-    ${data.detail && html`<div className="desc">${data.detail}</div>`}
+    ${data.status === "started" && !data.note
+      ? html`<div className="skeleton" aria-label=${t.status.started}>${data.progress ? html`<span className="progress-note">${data.progress}</span>` : ""}<i></i><i></i><i></i></div>`
+      : data.detail && html`<div className="desc">${data.detail}</div>`}
     <div className="foot">${data.kicker || data.time ? html`<span className="meta">${[data.kicker, data.time].filter(Boolean).join(" · ")}</span>` : html`<span></span>`}<span className=${`pill ${data.status}`}>${t.status[data.status] ?? data.status}</span></div>
     <${Handle} type="source" position=${data.vertical ? Position.Bottom : Position.Right} style=${{ opacity: 0 }} />
   </div>`;
@@ -295,6 +303,10 @@ function App() {
   const [entries, setEntries] = useState([]);
   const [picked, setPicked] = useState(new Set());
   const [gates, setGates] = useState(false);
+  const [fast, setFast] = useState(true);
+  const [guideUrl, setGuideUrl] = useState(null);
+  // Pre-tick the entries triage marked as real procedures (up to 12); the operator can change the selection.
+  const preselect = (list) => new Set((list ?? []).filter((e) => e.likely).slice(0, 12).map((e) => e.url));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [runDir, setRunDir] = useState(null);
@@ -352,14 +364,14 @@ function App() {
     const ev = (id, key) => summary.state.get(`${id}|${key}`);
     const runOver = !!summary.end;
     const status = (id, key) => ev(id, key)?.status ?? (runOver ? "skipped" : "waiting");
-    // "1m 42s" when done; "0m 42s · usually ~2m" while running.
+    // "1m 42s" when done; elapsed while running.
     const timeFor = (id, key) => {
       const began = summary.began.get(`${id}|${key}`);
       const e = ev(id, key);
       if (!began || !e) return "";
       if (e.status === "started") {
-        const usual = typical.get(key);
-        return `${duration(Date.now() - began)}${usual ? ` · ${lang === "ja" ? "通常" : "usually"} ~${duration(usual)}` : ""}`;
+        // Elapsed only: estimates proved more noise than help.
+        return duration(Date.now() - began);
       }
       return e.status === "stopped" ? "" : duration(Date.parse(e.at) - began);
     };
@@ -369,7 +381,7 @@ function App() {
     const appData = {
       icon: "app", kicker: t.stages.app[0], title: cityInfo?.name?.[lang] ?? summary.city, app: cityInfo?.app, logo: cityInfo?.logo,
       accent: cityInfo?.colors?.primary, detail: status(summary.city, "assemble") === "passed" ? `${t.open} ↗` : t.stages.app[1],
-      status: status(summary.city, "assemble") === "passed" ? "passed" : runOver ? "skipped" : "waiting",
+      status: status(summary.city, "assemble") === "passed" ? "passed" : runOver ? "skipped" : "started",
     };
     if (!focus) {
       for (const id of summary.procedures) {
@@ -378,8 +390,10 @@ function App() {
           : sts.every((s) => s === "passed" || s === "skipped") && sts.some((s) => s === "passed") ? "passed" : runOver ? "skipped" : "waiting";
         // The card says the latest thing that happened to this procedure.
         const latest = [...keysFor(summary)].reverse().find((k) => ev(id, k)?.detail);
-        add(id, { icon: "proc", kicker: t.procedure, title: titleOf(id), status: overall, focusable: id,
-          detail: latest ? friendly(latest, ev(id, latest).detail, lang, ev(id, latest).status) : t.stages.discover[0] });
+        // Once the app exists, a procedure still being tested says so instead of shimmering as if unbuilt.
+        const testingAfterApp = status(id, "gate") === "started" && status(summary.city, "assemble") === "passed";
+        add(id, { icon: "proc", kicker: t.procedure, title: titleOf(id), status: overall, focusable: id, note: testingAfterApp,
+          detail: testingAfterApp ? t.testingBg : latest ? friendly(latest, ev(id, latest).detail, lang, ev(id, latest).status) : t.stages.discover[0] });
         link(id, "assemble");
       }
       add("assemble", { icon: "assemble", kicker: "", title: t.stages.assemble[0], stage: "assemble", owner: summary.city, status: status(summary.city, "assemble"),
@@ -397,7 +411,11 @@ function App() {
         const nodeId = `${focus}:${key}`;
         const e = ev(owner, key);
         add(nodeId, { icon: key, kicker: `${lang === "ja" ? "工程" : "Step"} ${i + 1}${key === "compile" ? " · G1" : key === "gate" ? " · G2" : ""}`, title: t.stages[key][0],
-          detail: friendly(key, e?.detail, lang, e?.status) || t.stages[key][1], status: status(owner, key), stage: key, owner, raw: e?.detail,
+          detail: key === "gate" && e?.status === "started" && status(summary.city, "assemble") === "passed" ? t.testingBg
+            : friendly(key, e?.detail, lang, e?.status) || t.stages[key][1],
+          note: key === "gate" && e?.status === "started" && status(summary.city, "assemble") === "passed",
+          progress: e?.status === "started" && e?.detail ? friendly(key, e.detail, lang, "failed") : "",
+          status: status(owner, key), stage: key, owner, raw: e?.detail,
           time: timeFor(owner, key) });
         ids.push(nodeId);
       });
@@ -426,7 +444,7 @@ function App() {
       const body = await r.json();
       if (!r.ok) return setError(body.error);
       // The slug is for the API and builds; the field keeps what the person typed, tidied up.
-      setLocated(body); setCity(body.city); setEntries(body.entries); setCityName(titleCase(cityName));
+      setLocated(body); setGuideUrl(null); setCity(body.city); setEntries(body.entries); setPicked(preselect(body.entries)); setCityName(titleCase(cityName));
       setRunDir(null); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); setTestsId(null);
     } finally { setLocating(false); }
   }
@@ -435,12 +453,12 @@ function App() {
     const r = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, city }) });
     const body = await r.json();
     if (!r.ok) return setError(body.error);
-    setEntries(body.entries);
+    setEntries(body.entries); setPicked(preselect(body.entries));
   }
   async function startBuild() {
     setError(""); setBusy(true);
     const r = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ city, procedures: [...picked], gates }) });
+      body: JSON.stringify({ city, procedures: [...picked], gates, fast }) });
     const body = await r.json();
     setBusy(false);
     if (!r.ok) return setError(body.error);
@@ -487,20 +505,26 @@ function App() {
     <p className="hint">${t.locateHint}</p>
     ${located && html`<div className="found">${t.site}: <a href=${located.home} target="_blank" rel="noopener"><b>${(lang === "ja" ? located.name?.ja ?? located.name?.en : located.name?.en ?? located.name?.ja) ?? located.home}</b></a></div>
       ${located.guides.length > 1 && html`<label className="field"><span>${t.guide}</span>
-        <select id="guide" onChange=${(e) => chooseGuide(e.target.value)}>
+        <select id="guide" onChange=${(e) => { setGuideUrl(e.target.value); chooseGuide(e.target.value); }}>
           ${located.guides.map((g) => html`<option key=${g.url} value=${g.url}>${g.title}</option>`)}
-        </select></label>`}`}
+        </select></label>
+        <a className="hint guide-link" href=${guideUrl ?? located.guides[0].url} target="_blank" rel="noopener">${t.officialPage} <${Icon} name="ext" /></a>`}`}
     ${entries.length > 0 && html`<div className="row between" style=${{ marginTop: 20 }}><h2 style=${{ margin: 0 }}>${t.pick} (${picked.size})</h2>
-        <button className="btn" onClick=${() => setPicked(new Set(entries.slice(0, 12).map((e) => e.url)))}>${t.pickAll}</button></div>
-      <div className="picklist" style=${{ marginTop: 8 }}>${entries.map((e) => html`<label className="pick" key=${e.url}>
-        <input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.size < 12 && next.add(e.url); setPicked(next); }} />
-        <span>${e.title}</span></label>`)}</div>
-      <div className="row"><button className="btn primary big block" disabled=${!picked.size || busy || building || !city} onClick=${startBuild}>${building ? t.building : t.start}</button></div>`}
+        <span className="row" style=${{ gap: 6, margin: 0 }}>
+          <button className="btn" onClick=${() => setPicked(new Set(entries.slice(0, 24).map((e) => e.url)))}>${t.pickAll}</button>
+          <button className="btn" onClick=${() => setPicked(new Set())}>${t.clear}</button></span></div>
+      ${entries.some((e) => e.likely) && html`<p className="hint">${t.likely(entries.filter((e) => e.likely && picked.has(e.url)).length)}</p>`}
+      <div className="picklist" style=${{ marginTop: 8 }}>${entries.map((e) => html`<div className="pick" key=${e.url}>
+        <label className="pick-main"><input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.size < 24 && next.add(e.url); setPicked(next); }} />
+        <span>${e.title}</span></label>
+        <a className="pick-link" href=${e.url} target="_blank" rel="noopener" title=${t.officialPage} aria-label=${`${t.officialPage}: ${e.title}`} onClick=${(ev) => ev.stopPropagation()}><${Icon} name="ext" /></a></div>`)}</div>
+      <div className="row"><button className="btn primary big block" disabled=${!picked.size || busy || building || !city} onClick=${startBuild}>${building ? t.building : t.start(picked.size)}</button></div>`}
     ${error && html`<p className="err" role="alert">${error}</p>`}
     <details className="more">
       <summary>${t.more}</summary>
       <label className="field"><span>${t.city}</span><input id="city" type="text" value=${city} onInput=${(e) => setCity(e.target.value.trim().toLowerCase())} /></label>
       <p className="hint">${t.cityHint}</p>
+      <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${fast} onChange=${() => setFast(!fast)} /><span>${t.fast}</span></label>
       <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
     </details>
     ${state.runs.length > 0 && html`<details className="earlier"><summary>${t.earlier(state.runs.length)}</summary>

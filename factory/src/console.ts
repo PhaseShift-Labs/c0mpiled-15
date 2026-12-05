@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import { catalog } from "./catalog.ts";
+import { triageProcedures } from "./triage.ts";
 import { anthropicCompiler } from "./model.ts";
 import { locateCity } from "./locate.ts";
 import { createRuntime } from "./runtime.ts";
@@ -79,6 +80,9 @@ export function withCachedSlugs<T extends { proc: string; url: string }>(entries
 export function startConsole(root: string, port = 3300) {
   // Catalog results this console has offered: a build may only use procedures picked from them.
   const offered = new Map<string, string>();
+  // Pre-select the real procedures: one model call when a key is set, title words otherwise.
+  const triage = <T extends { title: string; url: string }>(entries: T[]) =>
+    triageProcedures(entries, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined);
   const running = new Map<string, ChildProcess>();
   const logs = new Map<string, string[]>();
 
@@ -178,7 +182,7 @@ export function startConsole(root: string, port = 3300) {
           return typeof reply?.url === "string" ? reply.url : undefined;
         } : undefined;
         const located = await locateCity(body.name, body.country, fetch, suggest);
-        const entries = withCachedSlugs(await catalog(located.guides[0].url).catch(() => []), cachedSlugs(root, located.city));
+        const entries = await triage(withCachedSlugs(await catalog(located.guides[0].url).catch(() => []), cachedSlugs(root, located.city)));
         for (const entry of entries) offered.set(entry.url, entry.proc);
         return send(res, 200, { ...located, entries });
       }
@@ -186,17 +190,17 @@ export function startConsole(root: string, port = 3300) {
         const body = await readBody(req) as { url?: unknown; city?: unknown };
         if (typeof body?.url !== "string") return send(res, 400, { error: "url required" });
         const found = await catalog(officialUrl(body.url).href);
-        const entries = typeof body.city === "string" && slug.safeParse(body.city).success
-          ? withCachedSlugs(found, cachedSlugs(root, body.city)) : found;
+        const entries = await triage(typeof body.city === "string" && slug.safeParse(body.city).success
+          ? withCachedSlugs(found, cachedSlugs(root, body.city)) : found);
         for (const entry of entries) offered.set(entry.url, entry.proc);
         return send(res, 200, { entries });
       }
       if (req.method === "POST" && url.pathname === "/api/runs") {
-        const body = await readBody(req) as { city?: unknown; procedures?: unknown; gates?: unknown };
+        const body = await readBody(req) as { city?: unknown; procedures?: unknown; gates?: unknown; fast?: unknown };
         const city = slug.parse(body?.city);
         if (running.has(city)) return send(res, 409, { error: `A build for ${city} is already running / 実行中です` });
-        if (!Array.isArray(body.procedures) || !body.procedures.length || body.procedures.length > 12) {
-          return send(res, 400, { error: "Pick 1–12 procedures / 手続きを1〜12件選んでください" });
+        if (!Array.isArray(body.procedures) || !body.procedures.length || body.procedures.length > 24) {
+          return send(res, 400, { error: "Pick 1–24 procedures / 手続きを1〜24件選んでください" });
         }
         const picked = body.procedures.map((value) => {
           const href = officialUrl(String(value)).href;
@@ -205,7 +209,9 @@ export function startConsole(root: string, port = 3300) {
           return `${slug.parse(proc)}=${href}`;
         });
         // argv array, never a shell: URLs and slugs are passed verbatim and validated above.
-        const args = ["--disable-warning=ExperimentalWarning", cli, "build", city, ...picked, ...(body.gates === true ? [] : ["--no-gate"])];
+        // --fast (the build CLI's fast path) is passed only when asked for, since older CLIs reject unknown flags.
+        const args = ["--disable-warning=ExperimentalWarning", cli, "build", city, ...picked,
+          ...(body.gates === true ? [] : ["--no-gate"]), ...(body.fast === true ? ["--fast"] : [])];
         const env = { ...process.env, FACTORY_APP_URL: appUrls()[city] ?? process.env.FACTORY_APP_URL };
         const child = spawn(process.execPath, args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
         running.set(city, child);
