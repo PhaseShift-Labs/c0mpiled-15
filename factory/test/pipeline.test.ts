@@ -261,6 +261,12 @@ test("a failed schema step fixes itself with a hint and a lesson; a skipped proc
   assert.equal(compileOf("advice").ok, false);
   assert.match(compileOf("advice").detail, /Skipped: This page is advice.*could improve with: Link the official form page/);
   assert.ok(steps.some((s) => s.stage === "assemble city app" && s.ok), "the city's app is built from what succeeded");
+  // The app grew as procedures passed: one "added to app" event per built procedure.
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const runDir = readdirSync(join(dir, "runs")).find((d) => d.endsWith("-build-testville"))!;
+  const added = readFileSync(join(dir, "runs", runDir, "events.jsonl"), "utf8").split("\n").filter(Boolean)
+    .map((l) => JSON.parse(l)).filter((e) => e.stage === "added to app").map((e) => e.id).sort();
+  assert.deepEqual(added, ["testville/flaky", "testville/good"]);
   const { lessonsFor } = await import("../src/fixer.ts");
   assert.deepEqual(lessonsFor(dir, "compile + G1"), ["Cite full clauses from the page for every field."], "the factory learned it");
 });

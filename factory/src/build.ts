@@ -76,6 +76,7 @@ export async function build(root: string, city: string, procedures: { proc: stri
     }
   };
   const compiled: string[] = [];
+  let assembling: Promise<void> = Promise.resolve();
   // Procedures are independent until assembly, so build several at once; each writes only its own files.
   const buildOne = async ({ proc, url }: { proc: string; url: string }) => {
     const id = requestId.parse(`${city}/${proc}`);
@@ -117,6 +118,12 @@ export async function build(root: string, city: string, procedures: { proc: stri
           if (attemptNo === 3) break;
           const fix = await proposeFix(deps.fixer?.(), { stage: "compile + G1", id, error: lastError, attempt: attemptNo },
             lessonsFor(root, "compile + G1"));
+          // Try first: the first failure always gets one corrective retry, even if the fixer would skip.
+          if (fix.action === "skip" && attemptNo === 1) {
+            hint = fix.suggestion ? `${fix.reason} If this page does describe a resident procedure, ${fix.suggestion}` : `${fix.reason} If this page does describe a resident procedure, model only what it states.`;
+            emit({ id, stage: "compile + G1", status: "started", detail: `Auto-fixing (one more try before skipping): ${fix.reason}`.slice(0, 240) });
+            continue;
+          }
           if (fix.action === "skip") {
             recordLesson(root, { stage: "compile + G1", error: lastError.slice(0, 300), action: "skip", outcome: "not_fixed" });
             throw new Error(`Skipped: ${fix.reason}${fix.suggestion ? ` · could improve with: ${fix.suggestion}` : ""}`);
@@ -134,7 +141,19 @@ export async function build(root: string, city: string, procedures: { proc: stri
       await authorStep();
       schemaOk = await compileStep();
     } else [, schemaOk] = await Promise.all([authorStep(), compileStep()]);
-    if (schemaOk) compiled.push(id);
+    if (schemaOk) {
+      compiled.push(id);
+      // Watch it grow: add this procedure to the city's app as soon as its schema passes (assembly is serialised,
+      // since every procedure shares the city's app). A failure here is retried by the final assembly below.
+      await (assembling = assembling.then(() => {
+        try {
+          const { pages } = assemble(root, city);
+          emit({ id, stage: "added to app", status: "passed", detail: `${pages} procedure${pages === 1 ? "" : "s"} in the app` });
+        } catch (error) {
+          log(`  live assembly deferred: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+        }
+      }));
+    }
   };
   const queue = [...procedures];
   const concurrency = Math.max(1, deps.concurrency ?? (Number(process.env.FACTORY_BUILD_CONCURRENCY) || 8));

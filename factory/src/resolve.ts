@@ -16,6 +16,8 @@ export type CityCandidate = {
   official: "government-domain" | "needs-confirmation";
   // Whether this body runs everyday resident procedures (false for e.g. a regional authority); undefined if unknown.
   residentServices?: boolean;
+  // The official site refuses automated reading (HTTP 401/403), so the factory can't build from it.
+  blocked?: boolean;
   guides: { title: string; url: string }[];
 };
 
@@ -65,6 +67,15 @@ export async function resolveCity(query: string, model?: CompilerModel, fetcher:
       const home = new URL(c.home);
       if (home.protocol !== "https:" || home.username || home.password || home.port) return;
       const response = await fetcher(home, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
+      // A government site that refuses automated reading is still shown (not silently dropped), but can't be built.
+      if ((response.status === 401 || response.status === 403) && isGovernmentHost(home.hostname)) {
+        await response.body?.cancel();
+        return {
+          slug: citySlug(c.name_en) || citySlug(text), name: { en: c.name_en, local: c.name_local }, country: c.country,
+          label: [c.kind ? `${c.name_en} (${c.kind})` : c.name_en, c.region, c.country].filter(Boolean).join(", "),
+          home: home.href, official: "government-domain", residentServices: c.resident_services, guides: [], blocked: true,
+        };
+      }
       if (!response.ok) return;
       const final = new URL(response.url || home.href);
       if (final.protocol !== "https:") return;
