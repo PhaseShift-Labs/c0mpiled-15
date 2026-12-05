@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { assemble } from "./assemble.ts";
 import { compile } from "./compile.ts";
 import { gate } from "./gate.ts";
-import { authorHoldouts } from "./holdout-author.ts";
+import { authorTests, testSetPath } from "./holdout-author.ts";
 import type { CompilerModel } from "./model.ts";
 import { attributableToRules, repair } from "./repair.ts";
 import { createRuntime } from "./runtime.ts";
@@ -61,8 +61,16 @@ export async function build(root: string, city: string, procedures: { proc: stri
       return `${Object.keys(files).length} source file(s); city identity: ${theme ? `${theme.city.en} / ${theme.city.ja}` : themeError}`;
     })) continue;
     // The suite is frozen once written; never regenerate it.
-    if (existsSync(repoPath(root, `holdouts/${id}.jsonl`))) step(id, "author private tests", true, "existing frozen suite kept");
-    else await attempt(id, "author private tests", async () => `${await authorHoldouts(root, id, deps.author())} cases frozen`);
+    // Both test sets are frozen once written; never regenerate them. Written before any schema exists.
+    await attempt(id, "author tests", async () => {
+      const counts: string[] = [];
+      for (const set of ["visible", "hidden"] as const) {
+        const kept = existsSync(repoPath(root, testSetPath(id, set)));
+        const n = kept ? "kept" : await authorTests(root, id, deps.author(), set);
+        counts.push(`${set} ${n}`);
+      }
+      return `test sets frozen: ${counts.join(" · ")}`;
+    });
     if (await attempt(id, "compile + G1", async () => {
       const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => log(`  ${message.split("\n")[0]}`));
       return `${verbatim}/${checked} citations verbatim`;

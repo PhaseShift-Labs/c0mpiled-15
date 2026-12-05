@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { askResidentChat, localAppUrl, openResidentChat } from "./browser-chat.ts";
 import { saveGateReport } from "./compile.ts";
@@ -19,10 +19,10 @@ function typecheckApp(root: string): boolean {
   return status === 0;
 }
 
-function readScenarios(root: string, id: string): Holdout[] {
+function readScenarios(root: string, id: string, path = `holdouts/${id}.jsonl`): Holdout[] {
   let lines;
   try {
-    lines = readFileSync(repoPath(root, `holdouts/${id}.jsonl`), "utf8")
+    lines = readFileSync(repoPath(root, path), "utf8")
       .split(/\r?\n/).filter((line) => line.trim());
   } catch {
     throw new Error(`Holdouts unavailable; run G2 in kickoff / ホールドアウト未配置。kickoff で実行: ${id}`);
@@ -111,6 +111,7 @@ export async function gate(root: string, id: string, citationsOnly: boolean): Pr
   const g1 = { checked, verbatim };
   console.log(`G1: ${verbatim}/${checked} verified / 引用を確認`);
   let g2: HoldoutResults | undefined;
+  let visible: GateReport["g2_visible"];
   try {
     if (errors.length) {
       errors.forEach((error) => console.error(error));
@@ -120,6 +121,13 @@ export async function gate(root: string, id: string, citationsOnly: boolean): Pr
     if (!typecheckApp(root)) {
       console.error("App typecheck failed / アプリの型チェック失敗");
       return false;
+    }
+    // The visible test set, if the factory wrote one, is scored the same way and reported in full.
+    if (existsSync(repoPath(root, `tests/${id}.jsonl`))) {
+      const result = await browserGate(bundle, readScenarios(root, id, `tests/${id}.jsonl`));
+      visible = { total: result.total, passed: result.passed,
+        failed: result.failed.map(({ id, class: kind, reason, observed }) => ({ id, class: kind, reason, ...(observed ? { observed } : {}) })) };
+      console.log(`Visible tests / 公開テスト: ${visible.passed}/${visible.total} passed`);
     }
     g2 = await browserGate(bundle, readScenarios(root, id));
     console.log(`G2 Playwright: ${g2.passed}/${g2.total} passed / シナリオ合格`);
@@ -137,6 +145,6 @@ export async function gate(root: string, id: string, citationsOnly: boolean): Pr
     return !g2.failed.length;
   } finally {
     // Preserve the G1 result even if the app is missing or unable to run.
-    saveGateReport(root, bundle, g1, g2);
+    saveGateReport(root, bundle, g1, g2, visible);
   }
 }

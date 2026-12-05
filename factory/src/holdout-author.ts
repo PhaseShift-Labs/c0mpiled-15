@@ -86,8 +86,22 @@ function writeNewPrivateSuite(path: string, jsonl: string) {
   }
 }
 
-export async function authorHoldouts(root: string, id: string, model: CompilerModel): Promise<number> {
-  const output = repoPath(root, `holdouts/${requestId.parse(id)}.jsonl`);
+/** The hidden validation set: scored by the gate, never shown, never given to the compiler or repair. */
+export function authorHoldouts(root: string, id: string, model: CompilerModel): Promise<number> {
+  return authorTests(root, id, model, "hidden");
+}
+
+/** Where each test set lives. The visible set is published with the app; the hidden set stays private. */
+export function testSetPath(id: string, set: "hidden" | "visible"): string {
+  return set === "hidden" ? `holdouts/${requestId.parse(id)}.jsonl` : `tests/${requestId.parse(id)}.jsonl`;
+}
+
+/**
+ * Write one frozen test set from the official sources only. Both sets are written by the same independent author
+ * before any schema exists; the visible set is shown in full (with its evidence quotes), the hidden one only as a score.
+ */
+export async function authorTests(root: string, id: string, model: CompilerModel, set: "hidden" | "visible"): Promise<number> {
+  const output = repoPath(root, testSetPath(id, set));
   rejectIfExists(output);
   // The writer receives only the procedure name and cached official sources, never a compiler
   // prompt, bundle, app, prior private case, or gate result. Compile has no read path here.
@@ -132,8 +146,10 @@ ${JSON.stringify(Object.fromEntries(sources))}`;
     }
     issues = validationIssues(scenarios, evidenceText);
     if (issues.length) continue;
-    const jsonl = scenarios.map(({ evidence: _evidence, ...scenario }, index) => JSON.stringify({
-      ...scenario, id: `blind-${index + 1}`, facts: {},
+    // Hidden cases drop their evidence (the score is all that's shown); visible cases keep it to show why.
+    const jsonl = scenarios.map(({ evidence, ...scenario }, index) => JSON.stringify({
+      ...scenario, id: `${set === "hidden" ? "blind" : "visible"}-${index + 1}`, facts: {},
+      ...(set === "visible" ? { evidence } : {}),
     })).join("\n") + "\n";
     writeNewPrivateSuite(output, jsonl);
     return scenarios.length;

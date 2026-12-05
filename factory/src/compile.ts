@@ -117,12 +117,13 @@ export function saveGateReport(
   bundle: RequestType,
   citations: GateReport["g1_citations"],
   holdouts?: GateReport["g2_holdouts"],
+  visible?: GateReport["g2_visible"],
 ) {
   // Failed and accepted attempts can finish in the same wall-clock millisecond.
   lastReportMs = Math.max(Date.now(), lastReportMs + 1);
   const run = new Date(lastReportMs).toISOString();
   writeJson(root, `runs/${run.replaceAll(":", "-")}-${randomUUID().slice(0, 8)}/report.json`, {
     run, request_type: bundle.id, version: bundle.version, g1_citations: citations,
-    g2_holdouts: holdouts, published: false,
+    g2_holdouts: holdouts, ...(visible ? { g2_visible: visible } : {}), published: false,
   });
 }

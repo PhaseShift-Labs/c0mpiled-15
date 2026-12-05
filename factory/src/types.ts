@@ -69,6 +69,11 @@ export const gateReportSchema = z.object({
       observed: z.string().max(40).optional(),
     })),
   }).optional(),
+  // The visible test set: same checks as the hidden set, reported in full.
+  g2_visible: z.object({
+    total: z.number().int().nonnegative(), passed: z.number().int().nonnegative(),
+    failed: z.array(z.object({ id: text, class: scenarioClass, reason: text, observed: z.string().max(40).optional() })),
+  }).optional(),
   g3_audit: z.object({ model: text, blocking: z.number().int().nonnegative(), advisory: z.number().int().nonnegative() }).optional(),
   published: z.boolean(),
 });
