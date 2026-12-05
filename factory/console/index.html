@@ -48,7 +48,13 @@ const T = {
     start: (n) => `Build ${n} procedure${n === 1 ? "" : "s"}`, building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
     emptyTitle: "Start with a city", empty: "Enter a city, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
-    log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run", stopped: "Stopped" },
+    log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run", stopped: "Stopped", held: "Skipped" },
+    autofixed: "Auto-fixed", fixes: "What the factory fixed on its own", suggest: "Could improve with",
+    optional: "Optional: the factory finishes without this. Anything you add improves the next build.",
+    editIdentity: "Edit name or emblem", nameEn: "English name", nameJa: "Japanese name", logoUrl: "Emblem image URL (on the official site)",
+    saveIdentity: "Save and update the app", byYou: "Name set by you",
+    addSource: "Add a source or clarification", officialLink: "Official page link", staffNote: "Clarification (shown as staff-provided, not official)",
+    addRebuild: "Add and rebuild", retry: "Retry", saved: "Saved.", rebuilding: "Rebuilding in the background…",
     run: "Factory run", cards: (n) => `${n} cards`, stepsDone: (d, n) => `${d} of ${n} steps done`, running: "The factory is working…",
     quotes: "Quotes checked", visible: "Visible tests", hidden: "Hidden tests", notScored: "Not scored yet",
     whatStep: "What this step does", result: "Result", technical: "Technical detail", schema: "View schema", tests: "View tests", procedure: "Procedure", theme: "Theme",
@@ -76,7 +82,13 @@ const T = {
     start: (n) => `${n}件の手続きをつくる`, building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
     emptyTitle: "自治体から始める", empty: "自治体名を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
-    log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行", stopped: "中断" },
+    log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行", stopped: "中断", held: "見送り" },
+    autofixed: "自動修正", fixes: "ファクトリーが自動で修正した内容", suggest: "追加すると改善できるもの",
+    optional: "任意です。入力がなくてもファクトリーは完了します。追加した内容は次のビルドに反映されます。",
+    editIdentity: "名前・ロゴを編集", nameEn: "英語名", nameJa: "日本語名", logoUrl: "ロゴ画像のURL（公式サイト上）",
+    saveIdentity: "保存してアプリを更新", byYou: "名前は手動で設定",
+    addSource: "資料・補足を追加", officialLink: "公式ページのリンク", staffNote: "補足（職員提供として表示され、公式とは区別されます）",
+    addRebuild: "追加して再ビルド", retry: "再試行", saved: "保存しました。", rebuilding: "バックグラウンドで再ビルド中…",
     run: "ファクトリーの実行", cards: (n) => `カード${n}枚`, stepsDone: (d, n) => `${n}工程中${d}工程が完了`, running: "ファクトリーが作業中…",
     quotes: "引用の照合", visible: "公開テスト", hidden: "非公開テスト", notScored: "未採点",
     whatStep: "この工程", result: "結果", technical: "技術的な詳細", schema: "スキーマを見る", tests: "テストを見る", procedure: "手続き", theme: "表示",
@@ -137,7 +149,8 @@ function summarize(events, live = false) {
   for (const e of events) {
     const key = `${e.id}|${stageKey(e.stage)}`;
     if (e.status === "started" && !began.has(key)) began.set(key, Date.parse(e.at));
-    state.set(key, e);
+    // A procedure the factory chose to skip (with a reason) is not a failure: the rest of the city's app shipped.
+    state.set(key, e.status === "failed" && /^Skipped/.test(e.detail ?? "") ? { ...e, status: "held" } : e);
   }
   let end = [...events].reverse().find((e) => e.stage === "run" && e.status !== "started");
   if (!end && !live) {
@@ -177,9 +190,22 @@ function typicalDurations(runs) {
 }
 
 // The factory's event details are written for logs; say the same thing in plain words, in the reader's language.
+// The factory's own words for what it worked around ("auto-fixed after 1 retry: <hint>", "auto-fixed: a; b").
+function autoFixesIn(detail) {
+  const m = (detail ?? "").match(/auto-fixed(?: after [^:]*)?: (.*)$/i);
+  return m ? m[1].split(/;\s+/).filter(Boolean) : [];
+}
+
+// "Skipped: <reason> · could improve with: <suggestion>" → its parts.
+function skipped(detail) {
+  const m = (detail ?? "").match(/^Skipped(?: after retries)?:\s*(.*?)(?:\s*·\s*could improve with:\s*(.*))?$/);
+  return m ? { reason: m[1], suggestion: m[2] } : undefined;
+}
+
 function friendly(key, detail, lang, status) {
   if (!detail) return "";
   const ja = lang === "ja";
+  if (status === "held") return skipped(detail)?.reason ?? detail;
   const hidden = detail.match(/hidden (\d+)\/(\d+)/);
   if (key === "gate" && hidden) return ja ? `非公開テスト ${hidden[1]}/${hidden[2]}件合格` : `Hidden tests: ${hidden[1]} of ${hidden[2]} passed`;
   if (status === "failed") {
@@ -239,7 +265,7 @@ function Card({ data }) {
       </div>
       <div className="title" style=${{ paddingLeft: 6 }}>${data.title}</div>
       ${data.status === "started" ? html`<div className="skeleton" aria-label=${t.buildingApp} style=${{ paddingLeft: 6 }}><i></i><i></i></div>` : html`<div className="desc" style=${{ paddingLeft: 6 }}>${data.detail}</div>`}
-      <div className="foot" style=${{ paddingLeft: 6 }}><span className="meta">${data.kicker}</span><span className=${`pill ${data.status}`}>${t.status[data.status]}</span></div>
+      <div className="foot" style=${{ paddingLeft: 6 }}><span className="meta">${data.kicker}</span><span className="pills">${data.autofix ? html`<span className="pill fixed">${t.autofixed}</span>` : ""}<span className=${`pill ${data.status}`}>${t.status[data.status]}</span></span></div>
     </div>`;
   }
   return html`<div className=${`card ${data.status} ${data.selected ? "selected" : ""}`}>
@@ -248,7 +274,7 @@ function Card({ data }) {
     ${data.status === "started" && !data.note
       ? html`<div className="skeleton" aria-label=${t.status.started}>${data.progress ? html`<span className="progress-note">${data.progress}</span>` : ""}<i></i><i></i><i></i></div>`
       : data.detail && html`<div className="desc">${data.detail}</div>`}
-    <div className="foot">${data.kicker || data.time ? html`<span className="meta">${[data.kicker, data.time].filter(Boolean).join(" · ")}</span>` : html`<span></span>`}<span className=${`pill ${data.status}`}>${t.status[data.status] ?? data.status}</span></div>
+    <div className="foot">${data.kicker || data.time ? html`<span className="meta">${[data.kicker, data.time].filter(Boolean).join(" · ")}</span>` : html`<span></span>`}<span className="pills">${data.autofix ? html`<span className="pill fixed">${t.autofixed}</span>` : ""}<span className=${`pill ${data.status}`}>${t.status[data.status] ?? data.status}</span></span></div>
     <${Handle} type="source" position=${data.vertical ? Position.Bottom : Position.Right} style=${{ opacity: 0 }} />
   </div>`;
 }
@@ -325,6 +351,10 @@ function App() {
   const [selected, setSelected] = useState(null);
   const [schemaId, setSchemaId] = useState(null);
   const [testsId, setTestsId] = useState(null);
+  // Optional edits (never required): which form is open, its fields, and the last result message.
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState({});
+  const [editMsg, setEditMsg] = useState("");
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
   const flow = useRef(null);
   const flowBox = useRef(null);
@@ -390,18 +420,21 @@ function App() {
     const appData = {
       icon: "app", kicker: t.stages.app[0], title: cityInfo?.name?.[lang] ?? summary.city, app: cityInfo?.app, logo: cityInfo?.logo,
       accent: cityInfo?.colors?.primary, detail: status(summary.city, "assemble") === "passed" ? `${t.open} ↗` : t.stages.app[1],
+      autofix: (cityInfo?.auto_fixes?.length ?? 0) > 0,
       status: status(summary.city, "assemble") === "passed" ? "passed" : runOver ? "skipped" : "started",
     };
     if (!focus) {
       for (const id of summary.procedures) {
         const sts = keysFor(summary).map((k) => status(id, k));
         const overall = sts.includes("failed") ? "failed" : sts.includes("started") ? "started" : sts.includes("stopped") ? "stopped"
+          : sts.includes("held") ? "held"
           : sts.every((s) => s === "passed" || s === "skipped") && sts.some((s) => s === "passed") ? "passed" : runOver ? "skipped" : "waiting";
         // The card says the latest thing that happened to this procedure.
         const latest = [...keysFor(summary)].reverse().find((k) => ev(id, k)?.detail);
         // Once the app exists, a procedure still being tested says so instead of shimmering as if unbuilt.
         const testingAfterApp = status(id, "gate") === "started" && status(summary.city, "assemble") === "passed";
         add(id, { icon: "proc", kicker: t.procedure, title: titleOf(id), status: overall, focusable: id, note: testingAfterApp,
+          autofix: keysFor(summary).some((k) => autoFixesIn(ev(id, k)?.detail).length > 0),
           detail: testingAfterApp ? t.testingBg : latest ? friendly(latest, ev(id, latest).detail, lang, ev(id, latest).status) : t.stages.discover[0] });
         link(id, "assemble");
       }
@@ -423,6 +456,7 @@ function App() {
           detail: key === "gate" && e?.status === "started" && status(summary.city, "assemble") === "passed" ? t.testingBg
             : friendly(key, e?.detail, lang, e?.status) || t.stages[key][1],
           note: key === "gate" && e?.status === "started" && status(summary.city, "assemble") === "passed",
+          autofix: autoFixesIn(e?.detail).length > 0,
           progress: e?.status === "started" && e?.detail ? friendly(key, e.detail, lang, "failed") : "",
           status: status(owner, key), stage: key, owner, raw: e?.detail,
           time: timeFor(owner, key) });
@@ -499,6 +533,38 @@ function App() {
   const cityLabel = cityInfo?.name?.[lang] ?? summary?.city;
   const focusTitle = focus && (cityInfo?.procedures.find((p) => p.id === focus)?.title?.[lang] ?? entries.find((e) => e.proc === focus.split("/")[1])?.title ?? focus);
   const specFor = (n) => n && (n.data.stage === "compile" ? n.data.owner : n.data.focusable);
+  // What the selected card is about: a procedure (its card or one of its steps) or the city app.
+  const selProc = sel && (sel.data.focusable ?? (typeof sel.data.owner === "string" && sel.data.owner.includes("/") ? sel.data.owner : undefined));
+  const selCity = sel && (sel.data.icon === "app" || sel.data.stage === "assemble");
+  const selEvents = summary && selProc ? keysFor(summary).map((k) => summary.state.get(`${selProc}|${k}`)).filter(Boolean)
+    : summary && selCity ? [summary.state.get(`${summary.city}|assemble`)].filter(Boolean) : [];
+  const selFixes = selCity ? [...(cityInfo?.auto_fixes ?? []), ...selEvents.flatMap((e) => autoFixesIn(e.detail))]
+    : selEvents.flatMap((e) => autoFixesIn(e.detail));
+  const selSkip = selEvents.map((e) => e.status === "held" ? skipped(e.detail) : undefined).find(Boolean);
+  const post = async (path, payload) => {
+    setEditMsg("");
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { setEditMsg(body.error ?? "Error"); return null; }
+    return body;
+  };
+  async function saveIdentity() {
+    const body = await post("/api/identity", { city: summary.city, en: form.en, ja: form.ja, logoUrl: form.logoUrl, run: run?.dir });
+    if (body) { setEditMsg(t.saved); setEditing(null); refresh(); }
+  }
+  async function addSource() {
+    const body = await post("/api/amend", form.kind === "note" ? { id: selProc, kind: "note", text: form.text } : { id: selProc, kind: "url", url: form.url });
+    if (body) { setEditMsg(t.rebuilding); setEditing(null); setRunDir(null); setFollow({ city: body.city, since: Date.now() }); setTimeout(refresh, 600); }
+  }
+  async function retry() {
+    if (selProc) {
+      const body = await post("/api/retry", { id: selProc });
+      if (body) { setEditMsg(t.rebuilding); setRunDir(null); setFollow({ city: body.city, since: Date.now() }); setTimeout(refresh, 600); }
+    } else if (selCity) {
+      const body = await post("/api/retry", { city: summary.city, run: run?.dir });
+      if (body) { setEditMsg(t.saved); refresh(); }
+    }
+  }
   const score = (label, v) => html`<div className=${`score ${v?.any ? "" : "none"}`}><b>${v?.any ? `${v.a}/${v.b}` : t.notScored}</b><span>${label}</span></div>`;
 
   return html`
@@ -594,19 +660,35 @@ function App() {
         ${sel.data.stage && html`<div className="sec"><span>${t.whatStep}</span><p>${t.stages[sel.data.stage][1]}</p></div>`}
         ${sel.data.detail && html`<div className="sec"><span>${t.result}</span><p>${sel.data.detail}</p></div>`}
         ${sel.data.raw && sel.data.raw !== sel.data.detail && html`<details className="more"><summary>${t.technical}</summary><div className="tech">${sel.data.raw}</div></details>`}
+        ${selFixes.length > 0 && html`<div className="sec"><span>${t.fixes}</span><ul className="fixes">${selFixes.map((f, i) => html`<li key=${i}>${f}</li>`)}</ul></div>`}
+        ${selSkip?.suggestion && html`<div className="sec"><span>${t.suggest}</span><p>${selSkip.suggestion}</p></div>`}
+        ${selCity && cityInfo?.name_source && (cityInfo.name_source.en === "operator" || cityInfo.name_source.ja === "operator") && html`<p className="hint">${t.byYou}</p>`}
         <div className="actions">
           ${(() => { const id = specFor(sel); return id && cityInfo?.procedures.some((p) => p.id === id) && html`<button className="btn primary" onClick=${() => setSchemaId(id)}>${t.schema}</button>`; })()}
           ${(() => { const id = sel.data.stage === "gate" ? sel.data.owner : sel.data.focusable;
             return id && cityInfo?.procedures.some((p) => p.id === id && p.g2_visible) && html`<button className="btn" onClick=${() => { setSchemaId(null); setTestsId(id); }}>${t.tests}</button>`; })()}
           ${sel.data.app && html`<a className="btn soft" href=${sel.data.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
+          ${["failed", "held", "stopped"].includes(sel.data.status) && (selProc || selCity) && html`<button className="btn" onClick=${retry} disabled=${building}>${t.retry}</button>`}
+          ${selCity && summary && html`<button className="btn" onClick=${() => { setEditing(editing === "identity" ? null : "identity"); setForm({ en: cityInfo?.name?.en ?? "", ja: cityInfo?.name?.ja ?? "", logoUrl: "" }); setEditMsg(""); }}>${t.editIdentity}</button>`}
+          ${selProc && html`<button className="btn" onClick=${() => { setEditing(editing === "source" ? null : "source"); setForm({ kind: "url", url: "", text: "" }); setEditMsg(""); }}>${t.addSource}</button>`}
         </div>
+        ${editing === "identity" && selCity && html`<div className="editform">
+          <p className="hint">${t.optional}</p>
+          <label className="field"><span>${t.nameEn}</span><input type="text" value=${form.en ?? ""} onInput=${(e) => setForm({ ...form, en: e.target.value })} /></label>
+          <label className="field"><span>${t.nameJa}</span><input type="text" value=${form.ja ?? ""} onInput=${(e) => setForm({ ...form, ja: e.target.value })} /></label>
+          <label className="field"><span>${t.logoUrl}</span><input type="url" placeholder="https://" value=${form.logoUrl ?? ""} onInput=${(e) => setForm({ ...form, logoUrl: e.target.value })} /></label>
+          <button className="btn primary" onClick=${saveIdentity}>${t.saveIdentity}</button></div>`}
+        ${editing === "source" && selProc && html`<div className="editform">
+          <p className="hint">${t.optional}</p>
+          <label className="pick"><input type="radio" name="kind" checked=${form.kind !== "note"} onChange=${() => setForm({ ...form, kind: "url" })} /><span>${t.officialLink}</span></label>
+          <label className="pick"><input type="radio" name="kind" checked=${form.kind === "note"} onChange=${() => setForm({ ...form, kind: "note" })} /><span>${t.staffNote}</span></label>
+          ${form.kind === "note"
+            ? html`<textarea rows="3" maxlength="2000" value=${form.text ?? ""} onInput=${(e) => setForm({ ...form, text: e.target.value })}></textarea>`
+            : html`<input type="url" placeholder="https://" value=${form.url ?? ""} onInput=${(e) => setForm({ ...form, url: e.target.value })} />`}
+          <button className="btn primary" onClick=${addSource} disabled=${building}>${t.addRebuild}</button></div>`}
+        ${editMsg && html`<p className="hint" role="status">${editMsg}</p>`}
       </div>` : html`<p className="hint" style=${{ marginTop: 0 }}>${t.select}</p>`}
     ${summary && state.logs?.[summary.city]?.length > 0 && html`<details className="more"><summary>${t.log}</summary><pre className="log">${state.logs[summary.city].join("\n")}</pre></details>`}
-    ${state.cities.length > 0 && html`<h2>${t.apps}</h2>
-    <div className="apps">${state.cities.map((c) => html`<a className="appcard" key=${c.city} href=${c.app ?? "#"} target="_blank" rel="noopener">
-      ${c.logo ? html`<img src=${c.logo} alt="" />` : html`<span className="ico" style=${{ "--c": "var(--n-app)" }}><${Icon} name="app" /></span>`}
-      <span><b>${c.name?.[lang] ?? c.city}</b><small>${c.procedures.length} ${lang === "ja" ? "件の手続き" : c.procedures.length === 1 ? "procedure" : "procedures"}</small></span>
-      <span className="go"><${Icon} name="ext" /></span></a>`)}</div>`}
   </aside>
   </div>`;
 }

@@ -1,14 +1,16 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
+import { amendSources } from "./amend.ts";
+import { assemble } from "./assemble.ts";
 import { catalog } from "./catalog.ts";
 import { triageProcedures } from "./triage.ts";
 import { anthropicCompiler } from "./model.ts";
 import { locateCity } from "./locate.ts";
 import { resolveCity, type CityCandidate } from "./resolve.ts";
 import { createRuntime } from "./runtime.ts";
-import { officialUrl } from "./sources.ts";
+import { officialUrl, setCityIdentity } from "./sources.ts";
 import { repoPath } from "./storage.ts";
 import { requestId, slug } from "./types.ts";
 
@@ -100,6 +102,8 @@ export function startConsole(root: string, port = 3300) {
       const theme = runtime.getTheme(city);
       return {
         city, name: theme?.city ?? null, colors: theme?.colors ?? null, app: urls[city] ?? null,
+        // What discovery worked around (shown as "Auto-fixed"), and whether a person set the name.
+        auto_fixes: theme?.auto_fixes ?? [], name_source: theme?.name_source ?? null,
         logo: theme?.logo && existsSync(repoPath(root, theme.logo)) ? `/api/logo?city=${city}` : null,
         building: running.has(city),
         procedures: runtime.listRequestTypes(city).map((bundle) => {
@@ -139,6 +143,33 @@ export function startConsole(root: string, port = 3300) {
     const entries = await triage(withCachedSlugs(await catalog(guides[0].url).catch(() => []), cachedSlugs(root, c.slug)));
     for (const entry of entries) offered.set(entry.url, entry.proc);
     return { city: c.slug, home: c.home, label: c.label, name: { en: c.name.en, ja: c.name.local }, guides, entries };
+  }
+
+  /** Start `factory <args>` for a city (argv array, never a shell), one at a time per city, with its log kept. */
+  function spawnFactory(city: string, args: string[]) {
+    const env = { ...process.env, FACTORY_APP_URL: appUrls()[city] ?? process.env.FACTORY_APP_URL };
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    running.set(city, child);
+    const lines: string[] = [];
+    logs.set(city, lines);
+    const collect = (chunk: Buffer) => lines.push(...chunk.toString("utf8").split("\n").filter(Boolean).map((l) => l.slice(0, 300)));
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.on("close", (code) => {
+      lines.push(`exit ${code}`);
+      running.delete(city);
+    });
+  }
+
+  /**
+   * Rebuild one procedure from its cached official page (build reuses the snapshot and the frozen test sets).
+   * Used by Retry and after an optional edit; it never needs anything from a person to finish.
+   */
+  function rebuild(id: string) {
+    const [city, proc] = requestId.parse(id).split("/");
+    const { url } = JSON.parse(readFileSync(repoPath(root, `sources/${id}/source.json`), "utf8")) as { url?: unknown };
+    if (typeof url !== "string") throw new Error("No cached official page for this procedure / 公式ページが未取得です");
+    spawnFactory(city, ["build", city, `${slug.parse(proc)}=${officialUrl(url).href}`, "--no-gate"]);
   }
 
   const server = createServer(async (req, res) => {
@@ -243,21 +274,66 @@ export function startConsole(root: string, port = 3300) {
         });
         // argv array, never a shell: URLs and slugs are passed verbatim and validated above.
         // --fast (the build CLI's fast path) is passed only when asked for, since older CLIs reject unknown flags.
-        const args = ["--disable-warning=ExperimentalWarning", cli, "build", city, ...picked,
-          ...(body.gates === true ? [] : ["--no-gate"]), ...(body.fast === true ? ["--fast"] : [])];
-        const env = { ...process.env, FACTORY_APP_URL: appUrls()[city] ?? process.env.FACTORY_APP_URL };
-        const child = spawn(process.execPath, args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
-        running.set(city, child);
-        const lines: string[] = [];
-        logs.set(city, lines);
-        const collect = (chunk: Buffer) => lines.push(...chunk.toString("utf8").split("\n").filter(Boolean).map((l) => l.slice(0, 300)));
-        child.stdout.on("data", collect);
-        child.stderr.on("data", collect);
-        child.on("close", (code) => {
-          lines.push(`exit ${code}`);
-          running.delete(city);
-        });
+        spawnFactory(city, ["build", city, ...picked,
+          ...(body.gates === true ? [] : ["--no-gate"]), ...(body.fast === true ? ["--fast"] : [])]);
         return send(res, 202, { started: true, city });
+      }
+      // Optional edits: a person may improve any result at any time; nothing in the factory waits for these.
+      if (req.method === "POST" && url.pathname === "/api/identity") {
+        const body = await readBody(req) as { city?: unknown; en?: unknown; ja?: unknown; logoUrl?: unknown };
+        const city = slug.parse(body?.city);
+        if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running; try again when it finishes / 実行中です` });
+        const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim().slice(0, 60) : undefined;
+        const logoUrl = text(body.logoUrl) ? officialUrl(String(body.logoUrl).trim()).href : undefined;
+        const theme = await setCityIdentity(root, city, { en: text(body.en), ja: text(body.ja), logoUrl });
+        // Re-assemble so the city app shows the new name or emblem; an app not built yet just keeps the theme.
+        let assembled = false;
+        try { assemble(root, city); assembled = true; } catch { /* nothing assembled yet */ }
+        return send(res, 200, { city: theme.city, name_source: theme.name_source, assembled });
+      }
+      if (req.method === "POST" && url.pathname === "/api/amend") {
+        const body = await readBody(req) as { id?: unknown; kind?: unknown; url?: unknown; text?: unknown };
+        const id = requestId.parse(body?.id);
+        const city = id.split("/")[0];
+        if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running; try again when it finishes / 実行中です` });
+        if (body.kind === "url" && typeof body.url === "string") {
+          await amendSources(root, id, { kind: "url", url: officialUrl(body.url.trim()).href });
+        } else if (body.kind === "note" && typeof body.text === "string") {
+          // A clarification is stored as staff-provided evidence, never as an official page.
+          await amendSources(root, id, { kind: "note", text: body.text });
+        } else {
+          return send(res, 400, { error: "Give an official link or a short clarification / 公式リンクか補足を入力してください" });
+        }
+        rebuild(id);
+        return send(res, 202, { started: true, city, id });
+      }
+      if (req.method === "POST" && url.pathname === "/api/retry") {
+        const body = await readBody(req) as { id?: unknown; city?: unknown; run?: unknown };
+        if (typeof body?.id === "string") {
+          const id = requestId.parse(body.id);
+          const city = id.split("/")[0];
+          if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running / 実行中です` });
+          rebuild(id);
+          return send(res, 202, { started: true, city, id });
+        }
+        const city = slug.parse(body?.city);
+        if (running.has(city)) return send(res, 409, { error: `A build for ${city} is running / 実行中です` });
+        // Re-assemble in place and record the outcome on the run being viewed, so its card updates.
+        let ok = true;
+        let detail: string;
+        try {
+          const { pages, city: manifest } = assemble(root, city);
+          detail = `${pages} page(s), ${manifest}`;
+        } catch (error) {
+          ok = false;
+          detail = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        }
+        const run = typeof body.run === "string" && new RegExp(`^[0-9TZ.-]+-build-${city}$`).test(body.run) ? body.run : undefined;
+        if (run && existsSync(repoPath(root, `runs/${run}/events.jsonl`))) {
+          appendFileSync(repoPath(root, `runs/${run}/events.jsonl`),
+            `${JSON.stringify({ at: new Date().toISOString(), id: city, stage: "assemble city app", status: ok ? "passed" : "failed", detail })}\n`);
+        }
+        return send(res, ok ? 200 : 422, ok ? { assembled: true, detail } : { error: detail });
       }
       return send(res, 404, { error: "not found" });
     } catch (error) {
