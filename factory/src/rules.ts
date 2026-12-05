@@ -79,6 +79,15 @@ export function validateRules(bundle: RequestType): void {
   const documents = unique(bundle.documents.map(({ key }) => key), "documents");
   unique(bundle.channels.map(({ id }) => id), "channels");
   unique(bundle.rules.map(({ id }) => id), "rules");
+  // A deadline counted from moving out must not be dated from the move-in date (the planner would show a wrong day).
+  for (const deadline of bundle.deadlines ?? []) {
+    const quote = bundle.citations[deadline.cite]?.quote ?? "";
+    const fromMoveOut = /転出(予定)?日|転出した日|move[- ]?out|moved out|moving out/i.test(`${quote} ${deadline.label.en} ${deadline.label.ja}`);
+    const fromMoveIn = /住み(はじめ|始め)|転入した日|住所を定めた日|moved in|moving in|move[- ]?in date/i.test(`${quote} ${deadline.label.en} ${deadline.label.ja}`);
+    if (fromMoveOut && !fromMoveIn && deadline.event === "moving_in") {
+      throw new Error(`Deadline ${deadline.id} counts from moving out; use event moving_out / 期限 ${deadline.id} は転出日から数えるため moving_out にしてください`);
+    }
+  }
   for (const field of bundle.intake) {
     if (field.format && field.format !== "past_date" && field.type !== "text") {
       throw new Error(`Format ${field.format} needs a text field / 書式 ${field.format} はテキスト項目のみ: ${field.key}`);

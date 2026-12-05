@@ -67,6 +67,9 @@ having_a_child for child allowance, building_or_renovating for a building permit
 Emit deadlines only for an explicit number of calendar days the sources state relative to an event (e.g. "within 14
 days of moving in" → event moving_in, within_days 14), each with a bilingual label and a citation quoting that period.
 Omit business-day, month-based, fixed-date or conditional deadlines and anything the sources don't state; never infer one.
+A deadline's event is the day the period is counted FROM, not the life event the procedure belongs to: "within 15 days
+of the day after the planned move-out date at your previous address" (前住所の転出予定日の翌日から15日以内) counts from
+moving out → event moving_out, even for a moving-in procedure.
 
 Fillable PDF field names (JSON path-to-names map):
 ${JSON.stringify(Object.fromEntries(formFields))}

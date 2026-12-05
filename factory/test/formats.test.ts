@@ -40,3 +40,17 @@ test("a check reports which field is invalid and why; constraints are type-check
   assert.equal(intakeFormat.safeParse("my_number").success, false, "no schema field can hold an individual number");
   assert.throws(() => validateRules({ ...bundle, intake: [field({ key: "n", type: "number", format: "postal_code_jp" })] }), /text field/);
 });
+
+test("a deadline counted from moving out cannot be dated from the move-in date", () => {
+  const base = {
+    id: "testville/child-allowance", version: 1, effective_from: "2026-12-05", kind: "benefit",
+    title: { en: "Child allowance", ja: "児童手当" }, department: { name: { en: "D", ja: "D" }, phone: "0", cite: "c1" },
+    channels: [{ id: "window", fee_jpy: 0, online: false, cite: "c1" }], intake: [], rules: [], documents: [],
+    citations: { c1: { source: "s", quote: "出生・前住所の転出予定日の翌日から15日以内に申請してください。" },
+      c2: { source: "s", quote: "渋谷区に住みはじめた日から14日以内" } },
+  } as unknown as RequestType;
+  const deadline = (event: string, cite: string) => ({ ...base, deadlines: [{ id: "apply", label: { en: "Apply", ja: "申請" }, event, within_days: 15, cite }] }) as RequestType;
+  assert.throws(() => validateRules(deadline("moving_in", "c1")), /moving_out/);
+  validateRules(deadline("moving_out", "c1"));
+  validateRules(deadline("moving_in", "c2"));
+});
