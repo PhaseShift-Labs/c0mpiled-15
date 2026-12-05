@@ -9,14 +9,48 @@ type IntakeField = RequestType["intake"][number];
 type Comparison = { key: string; op: string; value: string | boolean | number };
 
 // A literal in a rule must belong to the same value domain we accept from a resident.
-export function acceptsIntakeValue(field: IntakeField, value: unknown): boolean {
+/** Japan's individual number (マイナンバー): 12 digits whose last digit is a check digit over the first 11. */
+export function validMyNumber(value: string): boolean {
+  const digits = value.replace(/[\s-]/g, "");
+  if (!/^\d{12}$/.test(digits)) return false;
+  let sum = 0;
+  for (let n = 1; n <= 11; n++) sum += Number(digits[11 - n]) * (n <= 6 ? n + 1 : n - 5);
+  const remainder = sum % 11;
+  return Number(digits[11]) === (remainder <= 1 ? 0 : 11 - remainder);
+}
+
+/** Why a value doesn't fit its field, or undefined when it does. Reasons are codes the app can translate. */
+export function intakeProblem(field: IntakeField, value: unknown): string | undefined {
   switch (field.type) {
-    case "enum": return typeof value === "string" && (field.options?.includes(value) ?? false);
-    case "text": return typeof value === "string" && !!value.trim();
-    case "date": return isoDate.safeParse(value).success;
-    case "number": return typeof value === "number" && Number.isFinite(value);
-    case "boolean": return typeof value === "boolean";
+    case "enum": if (!(typeof value === "string" && (field.options?.includes(value) ?? false))) return "not_an_option"; break;
+    case "text": if (!(typeof value === "string" && value.trim())) return "empty"; break;
+    case "date": if (!isoDate.safeParse(value).success) return "not_a_date"; break;
+    case "number": if (!(typeof value === "number" && Number.isFinite(value))) return "not_a_number"; break;
+    case "boolean": if (typeof value !== "boolean") return "not_yes_no"; break;
   }
+  if (typeof value === "number") {
+    if (field.min !== undefined && value < field.min) return "too_small";
+    if (field.max !== undefined && value > field.max) return "too_large";
+  }
+  if (typeof value !== "string") return undefined;
+  const text = value.normalize("NFKC").trim();
+  if (field.max_length !== undefined && text.length > field.max_length) return "too_long";
+  switch (field.format) {
+    case "my_number": return validMyNumber(text) ? undefined : "invalid_my_number";
+    case "postal_code_jp": return /^\d{3}-?\d{4}$/.test(text) ? undefined : "invalid_postal_code";
+    case "phone_jp": return /^0\d{9,10}$/.test(text.replace(/[\s()-]/g, "")) ? undefined : "invalid_phone";
+    case "zip_us": return /^\d{5}(?:-\d{4})?$/.test(text) ? undefined : "invalid_zip";
+    case "phone_us": return /^(?:\+?1)?\d{10}$/.test(text.replace(/[\s().-]/g, "")) ? undefined : "invalid_phone";
+    case "email": return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text) ? undefined : "invalid_email";
+    case "kana": return /^[\p{Script=Katakana}\p{Script=Hiragana}ー・\s]+$/u.test(text) ? undefined : "not_kana";
+    case "digits": return /^\d+$/.test(text) ? undefined : "not_digits";
+    case "past_date": return isoDate.safeParse(text).success && text <= new Date().toISOString().slice(0, 10) ? undefined : "not_a_past_date";
+  }
+  return undefined;
+}
+
+export function acceptsIntakeValue(field: IntakeField, value: unknown): boolean {
+  return intakeProblem(field, value) === undefined;
 }
 
 export function parseCondition(expression: string) {
@@ -56,6 +90,18 @@ export function validateRules(bundle: RequestType): void {
   const documents = unique(bundle.documents.map(({ key }) => key), "documents");
   unique(bundle.channels.map(({ id }) => id), "channels");
   unique(bundle.rules.map(({ id }) => id), "rules");
+  for (const field of bundle.intake) {
+    if (field.format && field.format !== "past_date" && field.type !== "text") {
+      throw new Error(`Format ${field.format} needs a text field / 書式 ${field.format} はテキスト項目のみ: ${field.key}`);
+    }
+    if (field.format === "past_date" && field.type !== "date") {
+      throw new Error(`past_date needs a date field / past_date は日付項目のみ: ${field.key}`);
+    }
+    // An individual number is written on the official form by the resident; the factory never collects it for filling.
+    if (field.format === "my_number" && (field.required || Object.values(bundle.form?.fields ?? {}).includes(field.key))) {
+      throw new Error(`my_number must be optional and never filled into the PDF / 個人番号は任意項目とし、PDF に記入しない: ${field.key}`);
+    }
+  }
   let hasRequiredScope = false;
   for (const { id, when, require, outcome, severity } of bundle.rules) {
     if (outcome === "out_of_scope" && (severity !== "blocking" || require.length || when === "always")) {

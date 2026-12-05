@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fillPdf } from "./forms.ts";
-import { acceptsIntakeValue, parseCondition } from "./rules.ts";
+import { intakeProblem, parseCondition } from "./rules.ts";
 import { missingFile, readJson, repoPath, repoRoot } from "./storage.ts";
 import { z } from "zod";
 import { cityThemeSchema, gateReportSchema, lifeEvent, requestId, requestTypeSchema, slug } from "./types.ts";
@@ -10,13 +10,19 @@ export type { CheckDecision, Citation, CityTheme, Facts, GateReport, RequestType
 
 export function checkBundle(bundle: RequestType, facts: Facts): CheckDecision {
   const missing = new Set<string>();
+  const invalid: { key: string; reason: string }[] = [];
   for (const field of bundle.intake) {
     const value = Object.hasOwn(facts, field.key) ? facts[field.key] : null;
     if (value == null || (typeof value === "string" && !value.trim())) {
       if (field.required) missing.add(field.key);
       continue;
     }
-    if (!acceptsIntakeValue(field, value)) missing.add(field.key);
+    const problem = intakeProblem(field, value);
+    // An invalid value counts as not provided (so rules never act on it), and says why for the form to show.
+    if (problem) {
+      missing.add(field.key);
+      invalid.push({ key: field.key, reason: problem });
+    }
   }
   const usableFacts = Object.fromEntries(Object.entries(facts).filter(([key]) => !missing.has(key)));
   const triggered = bundle.rules.filter((rule) => parseCondition(rule.when).match(usableFacts));
@@ -38,7 +44,7 @@ export function checkBundle(bundle: RequestType, facts: Facts): CheckDecision {
     : findings.some((finding) => finding.severity === "blocking")
       ? "needs_documents"
       : missing.size ? "incomplete" : "valid";
-  return { outcome, missing: [...missing], findings };
+  return { outcome, missing: [...missing], findings, ...(invalid.length ? { invalid } : {}) };
 }
 
 export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {

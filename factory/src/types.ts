@@ -8,6 +8,12 @@ const localized = z.object({ ja: text, en: text });
 const citation = z.object({ source: text, quote: z.string().min(1) });
 const severity = z.enum(["blocking", "advisory"]);
 const inputType = z.enum(["enum", "text", "number", "boolean", "date"]);
+export const intakeFormat = z.enum([
+  "my_number", // Japan individual number: 12 digits with a check digit (never filled into a PDF; see forms)
+  "postal_code_jp", "phone_jp", "zip_us", "phone_us", "email",
+  "kana", // katakana or hiragana (フリガナ)
+  "digits", "past_date", // e.g. date of birth
+]);
 export const decisionOutcomeSchema = z.enum(["valid", "incomplete", "needs_documents", "should_reject", "out_of_scope"]);
 
 export const lifeEvent = z.enum([
@@ -27,6 +33,9 @@ export const requestTypeSchema = z.object({
   })).nonempty(),
   intake: z.array(z.object({
     key: text, type: inputType, options: z.array(text).nonempty().optional(),
+    // How the value must look, taken from the official form (e.g. 個人番号 12 digits, 郵便番号 7 digits).
+    format: intakeFormat.optional(), max_length: z.number().int().positive().max(1000).optional(),
+    min: z.number().optional(), max: z.number().optional(),
     option_labels: z.record(text, localized).optional(),
     label: localized, required: z.boolean(), cite: text,
   })),
@@ -141,4 +150,6 @@ export type CheckDecision = {
   outcome: z.infer<typeof decisionOutcomeSchema>;
   missing: string[];
   findings: { rule: string; explain: z.infer<typeof localized>; cite: string; severity: z.infer<typeof severity>; missing: string[] }[];
+  // Fields whose value doesn't fit the official format (also listed in missing), with a reason code to translate.
+  invalid?: { key: string; reason: string }[];
 };
