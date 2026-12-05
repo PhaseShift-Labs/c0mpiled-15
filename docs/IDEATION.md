@@ -1,6 +1,20 @@
 # Ideation
 
-## What we already have (sources)
+## Yesterday's build: keep the learnings, not the code
+What we built on Dec 4 (Company OS plugin, brain-search, workbench prototypes) turned out weak,
+probably because it was built without frontier models. So:
+- **Don't import or extend that code.** Start fresh in this repo, so it's also clean for the hackathon rules.
+- **Build with frontier models** (Claude Opus 5.5 in Claude Code/Delta, Codex as reviewer). This is non-negotiable today.
+- **Lesson:** a factory is only as good as its weakest model. Weak models make convincing-looking output
+  that falls apart, which is exactly why *proof gates* matter. Use that in the pitch.
+- **Tension to decide in ideation:** the air-gapped story needs local models, but local models were the
+  weak link. Options: (a) frontier models build the product, and the *verify* step plus one gated stage
+  run fully offline (verification needs no model at all); (b) treat models as pluggable, demo on
+  frontier, and show the gates catching a weaker local model's mistakes; (c) choose a primary RFS that
+  doesn't need air-gapped (e.g. AI for Local Governments). Recommendation: (b). The demo then shows
+  the gates catching bad model output, which is the core value.
+
+## Essential ideas worth keeping
 - **Valli's Company OS thinking (Antigravity session, Dec 4):** *"Formalized, human-validated specs +
   deterministic gates + contradiction logs give enterprises auditable proof of what the system
   guarantees instead of asking a compliance officer to read 100K lines of generated code."* Also **Gate

@@ -52,7 +52,7 @@ Delta is installed (`delta` CLI). We're in the **PhaseShift** org.
 - **Claude Code / Delta threads:** main builders.
 - **Codex CLI** (`codex`, installed and logged in once): independent reviewer. Run it on every PR
   before merge, as the "second model red-teams" stage.
-- **Local models** (Ollama/MLX on the Studio): run the factory for the air-gapped demo claim.
+- **Local models** (Ollama/MLX on the Studio): optional, only to show the gates catching a weaker model. Never the builder.
 
 ## Submission
 See `docs/SUBMISSION.md`.
