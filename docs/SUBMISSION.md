@@ -2,7 +2,12 @@
 
 # Submission
 
-**Required:** 90-second demo video + GitHub URL (both). Deadline **20:30 JST**; our target is **20:00**.
+**Required:** 90-second demo video · GitHub URL · short project description. Deadline **20:30 JST**; our target is **20:00**.
+
+## Short project description (draft; update numbers at 18:45)
+**City Hall AI Factory** (YC RFS: AI for City Hall). Residents ask in plain words ("I'm moving to Shibuya and opening a café"); a City Hall AI finds the right procedures, asks only what matters, cites the city's own pages, fills the real official forms and submits them, and staff get AI pre-review with the rule behind every finding. Each city's AI is built by our software factory: it compiles official pages and PDFs into cited request types, tests them against hidden scenarios it never saw, repairs failures, and re-tests whenever a rule changes before anything goes live. SDLC stages: 01 spec, 03 code generation, 04 QA, 08 maintenance. Results: holdouts X/Y → Y/Y after repair, 0 uncited facts.
+
+**日本語:** 住民が普通の言葉で相談すると、市役所AIが必要な手続きを特定し、公式ページを引用しながら必要事項だけを聞き、公式様式を記入して提出。職員には根拠付きのAI事前審査。各自治体のAIは私たちのソフトウェアファクトリーが、公式ページとPDFから生成し、見せていない隠しシナリオで検証・修復し、ルール改定のたびに再検証してから公開します。
 
 ## Checklist
 - [ ] README top section: one-line pitch, named RFS, SDLC stages covered, how to run, demo video link
