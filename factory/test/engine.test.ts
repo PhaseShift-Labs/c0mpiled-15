@@ -200,6 +200,30 @@ test("bilingual enum display labels preserve canonical values and match them exa
   assert.throws(() => validateRules(bundle), /match enum options exactly/);
 });
 
+test("rule literals must be values the same typed field accepts at runtime", () => {
+  const bundle = structuredClone(pattern);
+  bundle.intake.push(
+    { key: "is_resident", type: "boolean", label: copy, required: false, cite: "proxy" },
+    { key: "filing_date", type: "date", label: copy, required: false, cite: "proxy" },
+    { key: "copy_count", type: "number", label: copy, required: false, cite: "fee" },
+  );
+  const rule = bundle.rules[0];
+  for (const condition of [
+    "requester_relation != 'agent'", "is_resident == 'true'", "filing_date == '2026-02-30'", "copy_count == '2'",
+  ]) {
+    rule.when = condition;
+    assert.throws(() => validateRules(bundle), /Comparison value is not allowed/);
+  }
+  rule.when = "is_resident == true && filing_date == '2026-02-28' && copy_count == 2";
+  validateRules(bundle);
+  assert.equal(checkBundle(bundle, {
+    requester_relation: "proxy", is_resident: true, filing_date: "2026-02-28", copy_count: 2,
+  }).outcome, "needs_documents");
+  assert.equal(checkBundle(bundle, {
+    requester_relation: "proxy", is_resident: "true", filing_date: "2026-02-28", copy_count: 2,
+  }).outcome, "incomplete");
+});
+
 test("cited permit scope takes priority over missing facts and documents", () => {
   const permit = structuredClone(pattern);
   permit.kind = "permit";

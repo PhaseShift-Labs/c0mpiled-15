@@ -1,12 +1,27 @@
+import { z } from "zod";
 import type { Facts, RequestType } from "./types.ts";
 
 const comparison = /^([a-z][a-z0-9_]*)\s*(==|!=)\s*(?:'([^'\\]*)'|("(?:[^"\\]|\\.)*")|(true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?))$/;
 const token = /\s*([a-z][a-z0-9_]*\s*(?:==|!=)\s*(?:'[^'\\]*'|"(?:[^"\\]|\\.)*"|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?))\s*(\|\||&&|$)/y;
+const isoDate = z.iso.date();
+
+type IntakeField = RequestType["intake"][number];
+type Comparison = { key: string; op: string; value: string | boolean | number };
+
+// A literal in a rule must belong to the same value domain we accept from a resident.
+export function acceptsIntakeValue(field: IntakeField, value: unknown): boolean {
+  switch (field.type) {
+    case "enum": return typeof value === "string" && (field.options?.includes(value) ?? false);
+    case "text": return typeof value === "string" && !!value.trim();
+    case "date": return isoDate.safeParse(value).success;
+    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "boolean": return typeof value === "boolean";
+  }
+}
 
 export function parseCondition(expression: string) {
-  if (expression === "always") return { keys: [], match: () => true };
-  type Condition = { key: string; op: string; value: string | boolean | number };
-  const groups: Condition[][] = [[]];
+  if (expression === "always") return { comparisons: [] as Comparison[], match: () => true };
+  const groups: Comparison[][] = [[]];
   let index = 0;
   while (index < expression.length) {
     token.lastIndex = index;
@@ -22,7 +37,7 @@ export function parseCondition(expression: string) {
     throw new Error(`Unsupported rule condition / 非対応のルール条件: ${expression}`);
   }
   return {
-    keys: [...new Set(groups.flatMap((group) => group.map(({ key }) => key)))],
+    comparisons: groups.flat(),
     match: (facts: Facts) => groups.some((group) => group.every(({ key, op, value }) =>
       Object.hasOwn(facts, key) && facts[key] !== null &&
       (op === "==" ? facts[key] === value : facts[key] !== value))),
@@ -36,21 +51,25 @@ function unique(keys: string[], label: string): Set<string> {
 }
 
 export function validateRules(bundle: RequestType): void {
-  const intake = unique(bundle.intake.map(({ key }) => key), "intake");
+  unique(bundle.intake.map(({ key }) => key), "intake");
+  const intake = new Map(bundle.intake.map((field) => [field.key, field]));
   const documents = unique(bundle.documents.map(({ key }) => key), "documents");
   unique(bundle.channels.map(({ id }) => id), "channels");
   unique(bundle.rules.map(({ id }) => id), "rules");
-  const requiredIntake = new Set(bundle.intake.filter(({ required }) => required).map(({ key }) => key));
   let hasRequiredScope = false;
   for (const { id, when, require, outcome, severity } of bundle.rules) {
     if (outcome === "out_of_scope" && (severity !== "blocking" || require.length || when === "always")) {
       throw new Error(`${id}: Scope rules must be conditional, blocking, and request no documents / 対象外ルールは条件付き・ブロッキングで、書類を要求しません`);
     }
-    const { keys } = parseCondition(when);
-    for (const key of keys) {
-      if (!intake.has(key)) throw new Error(`${id}: Unknown intake field / 不明な入力項目: ${key}`);
+    const { comparisons } = parseCondition(when);
+    for (const { key, value } of comparisons) {
+      const field = intake.get(key);
+      if (!field) throw new Error(`${id}: Unknown intake field / 不明な入力項目: ${key}`);
+      if (!acceptsIntakeValue(field, value)) {
+        throw new Error(`${id}: Comparison value is not allowed for intake field ${key} (${field.type}) / 比較値が入力項目の型や選択肢と一致しません`);
+      }
     }
-    if (outcome === "out_of_scope" && keys.every((key) => requiredIntake.has(key))) hasRequiredScope = true;
+    if (outcome === "out_of_scope" && comparisons.every(({ key }) => intake.get(key)?.required)) hasRequiredScope = true;
     for (const key of require) {
       if (!documents.has(key)) throw new Error(`${id}: Unknown document / 不明な書類: ${key}`);
     }

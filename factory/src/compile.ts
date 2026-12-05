@@ -36,7 +36,9 @@ canonical option values, never the display labels. Omit option_labels for other 
 Make intake fields required only if needed for all cases covered by your rules. Treat document keys as boolean facts
 (true means provided). A rule condition must be "always" or use intake keys in comparisons, e.g.
 "requester_relation == 'proxy'"; compare with == or != to string, boolean, or number literals; join with && or ||
-without parentheses. Use full, specific verbatim clauses for citations, at least four CJK characters in Japanese.
+without parentheses. Match the intake type exactly: enum comparisons use a listed canonical option, booleans
+use unquoted true/false, numbers use unquoted numbers, and dates use a valid quoted YYYY-MM-DD date.
+Use full, specific verbatim clauses for citations, at least four CJK characters in Japanese.
 For permits, model the source's scope boundary with typed, required intake and at least one cited rule
 with outcome "out_of_scope", severity "blocking", and require []. Only use this for a sourced exclusion
 from this procedure, not for missing paperwork or unknown facts. Check scope facts before document completeness.

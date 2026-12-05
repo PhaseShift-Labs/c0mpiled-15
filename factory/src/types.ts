@@ -8,6 +8,7 @@ const localized = z.object({ ja: text, en: text });
 const citation = z.object({ source: text, quote: z.string().min(1) });
 const severity = z.enum(["blocking", "advisory"]);
 const inputType = z.enum(["enum", "text", "number", "boolean", "date"]);
+export const decisionOutcomeSchema = z.enum(["valid", "incomplete", "needs_documents", "should_reject", "out_of_scope"]);
 
 export const requestTypeSchema = z.object({
   id: requestId,
@@ -65,3 +66,8 @@ export type GateReport = z.infer<typeof gateReportSchema>;
 export type CityTheme = z.infer<typeof cityThemeSchema>;
 export type Facts = z.infer<typeof factsSchema>;
 export type Citation = z.infer<typeof citation>;
+export type CheckDecision = {
+  outcome: z.infer<typeof decisionOutcomeSchema>;
+  missing: string[];
+  findings: { rule: string; explain: z.infer<typeof localized>; cite: string; severity: z.infer<typeof severity>; missing: string[] }[];
+};

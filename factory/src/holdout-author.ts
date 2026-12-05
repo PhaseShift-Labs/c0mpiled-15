@@ -5,13 +5,12 @@ import { z } from "zod";
 import type { CompilerModel } from "./model.ts";
 import { cachedSources, normalizeQuote } from "./sources.ts";
 import { repoPath } from "./storage.ts";
-import { holdoutSchema, requestId } from "./types.ts";
+import { decisionOutcomeSchema, holdoutSchema, requestId } from "./types.ts";
 
-const targets = z.enum(["valid", "incomplete", "needs_documents", "should_reject", "out_of_scope"]);
 const proposal = holdoutSchema.omit({ id: true, facts: true }).extend({
   input: z.string().trim().min(8).max(1000),
   expect: z.object({
-    outcome: targets,
+    outcome: decisionOutcomeSchema,
     must_mention: z.array(z.string().trim().min(1).max(80)).max(2),
     must_cite: z.boolean(),
   }),

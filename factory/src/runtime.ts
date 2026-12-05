@@ -1,15 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { z } from "zod";
 import { fillPdf } from "./forms.ts";
-import { parseCondition } from "./rules.ts";
+import { acceptsIntakeValue, parseCondition } from "./rules.ts";
 import { missingFile, readJson, repoPath, repoRoot } from "./storage.ts";
 import { cityThemeSchema, gateReportSchema, requestId, requestTypeSchema, slug } from "./types.ts";
-import type { Facts, GateReport, RequestType } from "./types.ts";
+import type { CheckDecision, Facts, GateReport, RequestType } from "./types.ts";
 
-export type { Citation, CityTheme, Facts, GateReport, RequestType } from "./types.ts";
-const isoDate = z.iso.date();
+export type { CheckDecision, Citation, CityTheme, Facts, GateReport, RequestType } from "./types.ts";
 
-export function checkBundle(bundle: RequestType, facts: Facts) {
+export function checkBundle(bundle: RequestType, facts: Facts): CheckDecision {
   const missing = new Set<string>();
   for (const field of bundle.intake) {
     const value = Object.hasOwn(facts, field.key) ? facts[field.key] : null;
@@ -17,10 +15,7 @@ export function checkBundle(bundle: RequestType, facts: Facts) {
       if (field.required) missing.add(field.key);
       continue;
     }
-    const valid = field.type === "enum" ? typeof value === "string" && field.options?.includes(value)
-      : field.type === "date" ? isoDate.safeParse(value).success
-      : typeof value === (field.type === "text" ? "string" : field.type);
-    if (!valid) missing.add(field.key);
+    if (!acceptsIntakeValue(field, value)) missing.add(field.key);
   }
   const usableFacts = Object.fromEntries(Object.entries(facts).filter(([key]) => !missing.has(key)));
   const triggered = bundle.rules.filter((rule) => parseCondition(rule.when).match(usableFacts));
