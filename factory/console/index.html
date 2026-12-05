@@ -5,60 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>City Hall AI Factory</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xyflow/react@12.3.6/dist/style.css">
-<style>
-  :root {
-    --bg: #f6f5f2; --panel: #ffffff; --ink: #1c1b19; --muted: #6b6862; --line: #e3e0da;
-    --ok: #1f7a4d; --ok-bg: #e6f4ec; --bad: #b3261e; --bad-bg: #fbe9e7; --run: #1d5fbf; --run-bg: #e8f0fc;
-    --idle: #8a867e; --idle-bg: #f1efea; --accent: #1c1b19;
-    font-family: "Inter", "Noto Sans JP", system-ui, sans-serif; color: var(--ink);
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); }
-  #root { height: 100vh; display: grid; grid-template-columns: 340px 1fr 340px; grid-template-rows: 56px 1fr; }
-  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 16px; margin: 0; letter-spacing: .01em; }
-  header .sub { color: var(--muted); font-size: 13px; }
-  header .spacer { flex: 1; }
-  button, .btn { font: inherit; font-size: 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); padding: 8px 12px; cursor: pointer; color: var(--ink); text-decoration: none; }
-  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  aside { overflow: auto; padding: 16px; border-right: 1px solid var(--line); background: var(--panel); }
-  aside.right { border-right: 0; border-left: 1px solid var(--line); }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; }
-  h2:first-child { margin-top: 0; }
-  label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
-  input[type=text], input[type=url] { width: 100%; font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-  .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; line-height: 1.5; }
-  .picklist { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
-  .pick { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .pick small { color: var(--muted); display: block; }
-  .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
-  .run { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 6px; cursor: pointer; font-size: 13px; }
-  .run.active { border-color: var(--ink); }
-  .chip { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; }
-  .chip.passed { color: var(--ok); background: var(--ok-bg); } .chip.failed { color: var(--bad); background: var(--bad-bg); }
-  .chip.started { color: var(--run); background: var(--run-bg); } .chip.waiting, .chip.skipped { color: var(--idle); background: var(--idle-bg); }
-  .city { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; font-size: 13px; }
-  .city b { font-size: 14px; } .city ul { margin: 6px 0 0; padding-left: 16px; color: var(--muted); }
-  main { position: relative; }
-  .crumbs { position: absolute; z-index: 5; top: 12px; left: 12px; display: flex; gap: 6px; align-items: center; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-  .crumbs a { color: var(--run); cursor: pointer; }
-  .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 40px; line-height: 1.6; }
-  .card { width: 230px; border-radius: 12px; background: var(--panel); border: 1.5px solid var(--line); padding: 10px 12px; box-shadow: 0 1px 2px rgba(0,0,0,.05); font-size: 13px; }
-  .card .kicker { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; display: flex; justify-content: space-between; }
-  .card .title { font-weight: 650; margin: 4px 0 2px; line-height: 1.3; }
-  .card .detail { color: var(--muted); font-size: 12px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .card.passed { border-color: var(--ok); } .card.failed { border-color: var(--bad); }
-  .card.started { border-color: var(--run); animation: pulse 1.2s ease-in-out infinite; }
-  .card.waiting, .card.skipped { border-style: dashed; }
-  .card.selected { box-shadow: 0 0 0 3px rgba(29,95,191,.25); }
-  .card.drill { cursor: zoom-in; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(29,95,191,.15); } }
-  .detail-panel dt { font-size: 12px; color: var(--muted); margin-top: 10px; } .detail-panel dd { margin: 2px 0 0; font-size: 14px; line-height: 1.5; word-break: break-word; }
-  pre.log { font-size: 11px; background: var(--idle-bg); border-radius: 8px; padding: 8px; white-space: pre-wrap; max-height: 220px; overflow: auto; }
-  .err { color: var(--bad); font-size: 13px; margin-top: 8px; }
-  @media (max-width: 900px) { #root { grid-template-columns: 1fr; grid-template-rows: 56px auto 60vh auto; } aside { border: 0; } }
-</style>
+<link rel="stylesheet" href="/console/console.css">
+<script>
+  // Theme before first paint (dark by default, like Floorplan).
+  try { const t = localStorage.getItem("factory-theme"); if (t === "light") document.documentElement.dataset.theme = "light"; } catch {}
+</script>
 <script type="importmap">
 { "imports": {
   "react": "https://esm.sh/react@18.3.1",
@@ -72,9 +23,9 @@
 <body>
 <div id="root"></div>
 <script type="module">
-import React, { useEffect, useMemo, useState, useCallback } from "react";
+import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { ReactFlow, Background, Controls, Handle, Position } from "@xyflow/react";
+import { ReactFlow, Controls, Handle, Position } from "@xyflow/react";
 import { SchemaView } from "/console/schema.js";
 import ELK from "elkjs";
 import htm from "htm";
@@ -84,15 +35,19 @@ const elk = new ELK();
 const T = {
   en: {
     title: "City Hall AI Factory", sub: "Official sources in, tested city apps out",
-    build: "Build a city app", city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
+    build: "Build a city app", lead: "Name a city. The factory finds its official sources and builds the app.",
+    city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
     cityName: "City", country: "Country", japan: "Japan", us: "United States",
-    locateHint: "The factory finds the city's official site and its procedure guides, then builds the app from them. It reads official government sites only.",
-    find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select up to 12", more: "Details",
-    gates: "Also run the private tests (needs the city app running)",
-    start: "Build app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open app",
-    empty: "Start a run on the left, or pick an earlier run. Each card is a step the factory takes; they light up as it works.",
+    locateHint: "Reads official government sites only.",
+    find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select up to 12", more: "Options",
+    gates: "Also test the app (needs the city app running)",
+    start: "Build the app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open the app",
+    emptyTitle: "Nothing built yet", empty: "Name a city on the left and press Build. Each card is a step the factory takes; they light up as it works.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
     log: "Live output", status: { passed: "Done", failed: "Failed", started: "Working", waiting: "Waiting", skipped: "Not run" },
+    run: "Factory run", cards: (n) => `${n} cards`, stepsDone: (d, n) => `${d} of ${n} steps done`, running: "The factory is working…",
+    quotes: "Quotes checked", visible: "Visible tests", hidden: "Hidden tests", notScored: "Not scored yet",
+    whatStep: "What this step does", result: "Result", technical: "Technical detail", schema: "View schema", procedure: "Procedure", theme: "Theme",
     stages: {
       discover: ["Found the official sources", "Saves the official page and its forms with fingerprints, so every quote can be checked later."],
       author: ["Wrote the tests", "A separate model writes a visible test set and a hidden validation set of resident questions from the sources, before the schema exists. The compiler never sees the hidden set."],
@@ -105,15 +60,19 @@ const T = {
   },
   ja: {
     title: "City Hall AI Factory", sub: "公式資料から、検証済みの自治体アプリへ",
-    build: "自治体アプリをつくる", city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
+    build: "自治体アプリをつくる", lead: "都市名を入れると、ファクトリーが公式資料を探してアプリをつくります。",
+    city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
     cityName: "都市名（ローマ字）", country: "国", japan: "日本", us: "アメリカ合衆国",
-    locateHint: "ファクトリーが自治体の公式サイトと手続きの案内ページを探し、そこからアプリをつくります。公式の行政サイトだけを読み取ります。",
-    find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "詳細",
-    gates: "非公開テストも実行する（自治体アプリの起動が必要）",
+    locateHint: "公式の行政サイトだけを読み取ります。",
+    find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "オプション",
+    gates: "アプリの検証も行う（自治体アプリの起動が必要）",
     start: "アプリをつくる", building: "作成中…", runs: "実行履歴", apps: "自治体アプリ", open: "アプリを開く",
-    empty: "左から実行を始めるか、過去の実行を選んでください。カードはファクトリーの各工程で、進むにつれて色が変わります。",
+    emptyTitle: "まだ何もつくっていません", empty: "左で都市名を入れて「アプリをつくる」を押してください。カードはファクトリーの各工程で、進むにつれて色が変わります。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
     log: "実行ログ", status: { passed: "完了", failed: "失敗", started: "実行中", waiting: "待機中", skipped: "未実行" },
+    run: "ファクトリーの実行", cards: (n) => `カード${n}枚`, stepsDone: (d, n) => `${n}工程中${d}工程が完了`, running: "ファクトリーが作業中…",
+    quotes: "引用の照合", visible: "公開テスト", hidden: "非公開テスト", notScored: "未採点",
+    whatStep: "この工程", result: "結果", technical: "技術的な詳細", schema: "スキーマを見る", procedure: "手続き", theme: "表示",
     stages: {
       discover: ["公式資料を収集", "公式ページと様式を指紋（ハッシュ）付きで保存し、あとで全引用を照合できるようにします。"],
       author: ["テストを作成", "別のモデルが資料だけから、公開テストと非公開の検証用テストを作ります。スキーマより先に作り、非公開分はコンパイラに見せません。"],
@@ -126,6 +85,23 @@ const T = {
   },
 };
 
+// Simple line icons (24×24 strokes) for each kind of card.
+const ICONS = {
+  discover: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  author: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
+  compile: '<path d="M8 3H6a2 2 0 0 0-2 2v4l-2 3 2 3v4a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v4l2 3-2 3v4a2 2 0 0 1-2 2h-2"/>',
+  assemble: '<path d="m21 8-9-5-9 5 9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
+  gate: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>',
+  repair: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z"/>',
+  proc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  app: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+  factory: '<path d="M3 21V9l6 4V9l6 4V5h6v16H3Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+};
+const Icon = ({ name }) => html`<svg className="i" viewBox="0 0 24 24" dangerouslySetInnerHTML=${{ __html: ICONS[name] ?? ICONS.proc }}></svg>`;
+
 // city.shibuya.tokyo.jp → shibuya, www.city.shinjuku.lg.jp → shinjuku, www.boston.gov → boston.
 function cityFromUrl(value) {
   try {
@@ -135,12 +111,7 @@ function cityFromUrl(value) {
 }
 
 function stageKey(stage) {
-  if (stage.startsWith("discover")) return "discover";
-  if (stage.startsWith("author")) return "author";
-  if (stage.startsWith("compile")) return "compile";
-  if (stage.startsWith("gate")) return "gate";
-  if (stage.startsWith("repair")) return "repair";
-  if (stage.startsWith("assemble")) return "assemble";
+  for (const key of ["discover", "author", "compile", "gate", "repair", "assemble"]) if (stage.startsWith(key)) return key;
   return stage;
 }
 
@@ -156,31 +127,119 @@ function summarize(events) {
   return { procedures, gates, state, end, city: start?.id };
 }
 
+// The factory's event details are written for logs; say the same thing in plain words, in the reader's language.
+function friendly(key, detail, lang, status) {
+  if (!detail) return "";
+  const ja = lang === "ja";
+  const hidden = detail.match(/hidden (\d+)\/(\d+)/);
+  if (key === "gate" && hidden) return ja ? `非公開テスト ${hidden[1]}/${hidden[2]}件合格` : `Hidden tests: ${hidden[1]} of ${hidden[2]} passed`;
+  if (status === "failed") {
+    const [en, jp] = detail.split(" / ");
+    const text = (ja && jp ? jp : en).replace(/\s+\S*\/\S*\.\w+\S*/g, "").trim();
+    return text.length > 140 ? `${text.slice(0, 137)}…` : text;
+  }
+  let m;
+  if (key === "discover") {
+    if (/existing cached snapshot/.test(detail)) return ja ? "保存済みの公式ページを再利用" : "Reused the saved official page";
+    if ((m = detail.match(/(\d+) source file/))) {
+      const forms = Number(m[1]) - 1;
+      return ja ? `公式ページを保存${forms > 0 ? `（様式${forms}件）` : ""}` : `Saved the official page${forms > 0 ? ` and ${forms} form${forms > 1 ? "s" : ""}` : ""}`;
+    }
+  }
+  if (key === "author") {
+    if ((m = detail.match(/visible (\d+|kept) · hidden (\d+|kept)/))) {
+      const [, v, h] = m;
+      if (ja) return `${v === "kept" ? "公開テストは固定済み" : `公開テスト${v}件`}・${h === "kept" ? "非公開テストは固定済み" : `非公開テスト${h}件を作成`}`;
+      return `${v === "kept" ? "Kept the visible tests" : `Wrote ${v} visible tests`} and ${h === "kept" ? "kept the hidden ones" : `${h} hidden ones`}`;
+    }
+    if ((m = detail.match(/(\d+) cases frozen/))) return ja ? `非公開テスト${m[1]}件を作成` : `Wrote ${m[1]} hidden tests`;
+    if (/existing frozen suite kept/.test(detail)) return ja ? "固定済みのテストを再利用" : "Kept the frozen tests";
+  }
+  if (key === "compile" && (m = detail.match(/(\d+)\/(\d+) citations verbatim/))) {
+    return ja ? `公式ページとの照合 ${m[1]}/${m[2]}件` : `Checked ${m[1]} of ${m[2]} quotes against the official page`;
+  }
+  if (key === "assemble" && (m = detail.match(/(\d+) page\(s\)/))) {
+    return ja ? `アプリを生成（手続き${m[1]}件）` : `Built the app (${m[1]} procedure${m[1] === "1" ? "" : "s"})`;
+  }
+  if (key === "gate") {
+    if ((m = detail.match(/hidden (\d+)\/(\d+)/))) return ja ? `非公開テスト ${m[1]}/${m[2]}件合格` : `Hidden tests: ${m[1]} of ${m[2]} passed`;
+    if (/not scored/.test(detail)) return ja ? "未採点" : "Not scored";
+  }
+  if (key === "repair") {
+    if (/not attributable/.test(detail)) return ja ? "ルールの問題ではありません（アプリ側で修正）" : "Not a rule problem; the fix belongs in the app";
+    if ((m = detail.match(/^(\w+): (\d+\/\d+)(?: → (\d+\/\d+))?/))) {
+      const label = { kept: ja ? "修復を採用" : "Kept the fix", rejected: ja ? "修復を却下" : "Rejected the fix", nothing_to_repair: ja ? "修復不要" : "Nothing to fix" }[m[1]] ?? m[1];
+      return `${label}: ${m[2]}${m[3] ? ` → ${m[3]}` : ""}`;
+    }
+  }
+  return detail.replace(/\s*\S*\/\S*\.(json|html|pdf|tsx?)\b/g, "").replace(/;?\s*city identity:.*$/, "").trim();
+}
+
+const STAGE_COLOR = { discover: "--n-discover", author: "--n-author", compile: "--n-compile", assemble: "--n-assemble", gate: "--n-gate", repair: "--n-repair", proc: "--n-proc", app: "--n-app" };
+
 function Card({ data }) {
   const t = T[data.lang];
-  return html`<div className=${`card ${data.status} ${data.selected ? "selected" : ""} ${data.drill ? "drill" : ""}`}>
-    <${Handle} type="target" position=${Position.Left} style=${{ opacity: 0 }} />
-    <div className="kicker"><span>${data.kicker}</span><span className=${`chip ${data.status}`}>${t.status[data.status] ?? data.status}</span></div>
-    <div className="title">${data.title}</div>
-    ${data.detail && html`<div className="detail">${data.detail}</div>`}
-    <${Handle} type="source" position=${Position.Right} style=${{ opacity: 0 }} />
+  const color = `var(${STAGE_COLOR[data.icon] ?? "--n-proc"})`;
+  if (data.icon === "app") {
+    return html`<div className=${`card app ${data.status} ${data.selected ? "selected" : ""}`} style=${data.accent ? { "--accent": data.accent } : null}>
+      <${Handle} type="target" position=${data.vertical ? Position.Top : Position.Left} style=${{ opacity: 0 }} />
+      <div className="accent-bar"></div>
+      <div className="head" style=${{ paddingLeft: 6 }}>
+        ${data.logo ? html`<img className="emblem" src=${data.logo} alt="" />` : html`<span className="ico" style=${{ "--c": color }}><${Icon} name="app" /></span>`}
+      </div>
+      <div className="title" style=${{ paddingLeft: 6 }}>${data.title}</div>
+      <div className="desc" style=${{ paddingLeft: 6 }}>${data.detail}</div>
+      <div className="foot" style=${{ paddingLeft: 6 }}><span className="meta">${data.kicker}</span><span className=${`pill ${data.status}`}>${t.status[data.status]}</span></div>
+    </div>`;
+  }
+  return html`<div className=${`card ${data.status} ${data.selected ? "selected" : ""}`}>
+    <${Handle} type="target" position=${data.vertical ? Position.Top : Position.Left} style=${{ opacity: 0 }} />
+    <div className="head"><span className="ico" style=${{ "--c": color }}><${Icon} name=${data.icon} /></span><div className="title">${data.title}</div></div>
+    ${data.detail && html`<div className="desc">${data.detail}</div>`}
+    <div className="foot">${data.kicker ? html`<span className="meta">${data.kicker}</span>` : html`<span></span>`}<span className=${`pill ${data.status}`}>${t.status[data.status] ?? data.status}</span></div>
+    <${Handle} type="source" position=${data.vertical ? Position.Bottom : Position.Right} style=${{ opacity: 0 }} />
   </div>`;
 }
 const nodeTypes = { card: Card };
+const size = (n) => n.data.icon === "app" ? { width: 320, height: 168 } : { width: 280, height: 140 };
 
-async function layout(nodes, edges) {
-  const graph = await elk.layout({
+// Lay the run out left-to-right or top-to-bottom, whichever lets the cards be biggest on this canvas.
+async function layoutCity(nodes, edges, box) {
+  const run = (direction) => elk.layout({
     id: "root",
-    layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.layered.spacing.nodeNodeBetweenLayers": "56", "elk.spacing.nodeNode": "28" },
-    children: nodes.map((n) => ({ id: n.id, width: 230, height: 92 })),
+    layoutOptions: { "elk.algorithm": "layered", "elk.direction": direction, "elk.layered.spacing.nodeNodeBetweenLayers": "64", "elk.spacing.nodeNode": "28",
+      "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF" },
+    children: nodes.map((n) => ({ id: n.id, ...size(n) })),
     edges: edges.map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
   });
+  const [right, down] = await Promise.all([run("RIGHT"), run("DOWN")]);
+  const zoom = (g) => Math.min(box.width / (g.width + 60), box.height / (g.height + 60));
+  const graph = zoom(down) > zoom(right) * 1.08 ? down : right;
+  const vertical = graph === down;
   const pos = new Map(graph.children.map((c) => [c.id, { x: c.x, y: c.y }]));
-  return nodes.map((n) => ({ ...n, position: pos.get(n.id) ?? { x: 0, y: 0 } }));
+  return nodes.map((n) => ({ ...n, sourcePosition: vertical ? "bottom" : "right", targetPosition: vertical ? "top" : "left",
+    data: { ...n.data, vertical }, position: pos.get(n.id) ?? { x: 0, y: 0 } }));
+}
+
+// A procedure's steps read like a sentence: left to right, wrapping into rows that fit the canvas.
+// The column count that makes step cards largest on this canvas.
+function stepColumns(count, box) {
+  let best = 1, bestZoom = 0;
+  for (let cols = 1; cols <= count; cols++) {
+    const rows = Math.ceil(count / cols);
+    const z = Math.min(box.width / (cols * 336 + 40), box.height / (rows * 208 + 40));
+    if (z > bestZoom + 0.001) { best = cols; bestZoom = z; }
+  }
+  return best;
+}
+function layoutSteps(nodes, box) {
+  const cols = stepColumns(nodes.length, box);
+  return nodes.map((n, i) => ({ ...n, position: { x: (i % cols) * (280 + 56), y: Math.floor(i / cols) * (168 + 40) + (n.data.icon === "app" ? -14 : 0) } }));
 }
 
 function App() {
   const [lang, setLang] = useState(() => { try { return localStorage.getItem("factory-lang") || "en"; } catch { return "en"; } });
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === "light" ? "light" : "dark");
   const t = T[lang];
   const [state, setState] = useState({ cities: [], runs: [], logs: {} });
   const [city, setCity] = useState("");
@@ -198,64 +257,100 @@ function App() {
   const [selected, setSelected] = useState(null);
   const [schemaId, setSchemaId] = useState(null);
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
+  const flow = useRef(null);
+  const flowBox = useRef(null);
+  const boxSize = () => ({ width: flowBox.current?.clientWidth || 900, height: flowBox.current?.clientHeight || 560 });
 
   useEffect(() => { try { localStorage.setItem("factory-lang", lang); } catch {} document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => {
+    if (theme === "light") document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem("factory-theme", theme); } catch {}
+  }, [theme]);
   const refresh = useCallback(() => fetch("/api/state").then((r) => r.json()).then(setState).catch(() => {}), []);
   useEffect(() => { refresh(); const id = setInterval(refresh, 1500); return () => clearInterval(id); }, [refresh]);
 
   const run = state.runs.find((r) => r.dir === runDir) ?? state.runs[0];
   const summary = useMemo(() => run ? summarize(run.events) : null, [run]);
   const cityInfo = state.cities.find((c) => c.city === summary?.city);
+  const runProcs = (cityInfo?.procedures ?? []).filter((p) => summary?.procedures.includes(p.id));
+  const keysFor = (s) => ["discover", "author", "compile", ...(s.gates ? ["gate", "repair"] : [])];
+
+  // Headline numbers for the run: steps done, and the scores of the procedures it built.
+  const headline = useMemo(() => {
+    if (!summary) return null;
+    const statuses = [...summary.procedures.flatMap((id) => keysFor(summary).map((k) => summary.state.get(`${id}|${k}`)?.status)),
+      summary.state.get(`${summary.city}|assemble`)?.status];
+    const sum = (pick) => runProcs.reduce((acc, p) => { const v = pick(p); return v ? { a: acc.a + v[0], b: acc.b + v[1], any: true } : acc; }, { a: 0, b: 0, any: false });
+    return {
+      done: statuses.filter((s) => s === "passed").length, total: statuses.length,
+      quotes: sum((p) => p.g1 && [p.g1.verbatim, p.g1.checked]),
+      visible: sum((p) => p.g2_visible && [p.g2_visible.passed, p.g2_visible.total]),
+      hidden: sum((p) => p.g2 && [p.g2.passed, p.g2.total]),
+      assembled: summary.state.get(`${summary.city}|assemble`)?.status === "passed",
+    };
+  }, [summary, runProcs]);
 
   useEffect(() => {
     if (!summary) { setGraph({ nodes: [], edges: [] }); return; }
     const titleOf = (id) => cityInfo?.procedures.find((p) => p.id === id)?.title?.[lang]
       ?? entries.find((e) => e.proc === id.split("/")[1])?.title ?? id.split("/")[1];
-    const status = (id, key, fallback = "waiting") => summary.state.get(`${id}|${key}`)?.status ?? fallback;
-    const detailOf = (id, key) => summary.state.get(`${id}|${key}`)?.detail ?? "";
+    const ev = (id, key) => summary.state.get(`${id}|${key}`);
     const runOver = !!summary.end;
+    const status = (id, key) => ev(id, key)?.status ?? (runOver ? "skipped" : "waiting");
     const nodes = [], edges = [];
     const add = (id, data) => nodes.push({ id, type: "card", data: { lang, selected: selected === id, ...data }, position: { x: 0, y: 0 } });
-    const link = (a, b) => edges.push({ id: `${a}->${b}`, source: a, target: b, animated: false, style: { stroke: "#c9c5bd" } });
-    const appId = "app";
+    const link = (a, b) => edges.push({ id: `${a}->${b}`, source: a, target: b, type: "smoothstep" });
+    const appData = {
+      icon: "app", kicker: t.stages.app[0], title: cityInfo?.name?.[lang] ?? summary.city, app: cityInfo?.app, logo: cityInfo?.logo,
+      accent: cityInfo?.colors?.primary, detail: status(summary.city, "assemble") === "passed" ? `${t.open} ↗` : t.stages.app[1],
+      status: status(summary.city, "assemble") === "passed" ? "passed" : runOver ? "skipped" : "waiting",
+    };
     if (!focus) {
-      // City view: one card per procedure, its overall state, into the city's app.
       for (const id of summary.procedures) {
-        const keys = ["discover", "author", "compile", ...(summary.gates ? ["gate", "repair"] : [])];
-        const sts = keys.map((k) => status(id, k, runOver ? "skipped" : "waiting"));
+        const sts = keysFor(summary).map((k) => status(id, k));
         const overall = sts.includes("failed") ? "failed" : sts.includes("started") ? "started"
           : sts.every((s) => s === "passed" || s === "skipped") && sts.some((s) => s === "passed") ? "passed" : runOver ? "skipped" : "waiting";
-        const g1 = detailOf(id, "compile");
-        add(id, { kicker: id.split("/")[1], title: titleOf(id), detail: g1 || t.stages.compile[0], status: overall, drill: true, focusable: id });
+        // The card says the latest thing that happened to this procedure.
+        const latest = [...keysFor(summary)].reverse().find((k) => ev(id, k)?.detail);
+        add(id, { icon: "proc", kicker: t.procedure, title: titleOf(id), status: overall, focusable: id,
+          detail: latest ? friendly(latest, ev(id, latest).detail, lang, ev(id, latest).status) : t.stages.discover[0] });
         link(id, "assemble");
       }
-      add("assemble", { kicker: summary.city, title: t.stages.assemble[0], detail: detailOf(summary.city, "assemble") || t.stages.assemble[1],
-        status: status(summary.city, "assemble", runOver ? "skipped" : "waiting") });
-      const name = cityInfo?.name?.[lang] ?? summary.city;
-      add(appId, { kicker: t.stages.app[0], title: name, detail: cityInfo?.app ?? "", status: status(summary.city, "assemble") === "passed" ? "passed" : runOver ? "skipped" : "waiting", app: cityInfo?.app });
-      link("assemble", appId);
+      add("assemble", { icon: "assemble", kicker: "", title: t.stages.assemble[0], stage: "assemble", owner: summary.city, status: status(summary.city, "assemble"),
+        detail: friendly("assemble", ev(summary.city, "assemble")?.detail, lang, status(summary.city, "assemble")) || t.stages.assemble[1],
+        raw: ev(summary.city, "assemble")?.detail });
+      add("app", appData);
+      link("assemble", "app");
     } else {
-      // Procedure view: its steps in order.
+      // Steps read left to right in rows; numbered so a wrap to the next row needs no crossing line.
       const keys = ["discover", "author", "compile", "assemble", ...(summary.gates ? ["gate", "repair"] : [])];
-      let prev = null;
-      for (const key of keys) {
+      const cols = stepColumns(keys.length + 1, boxSize());
+      const ids = [];
+      keys.forEach((key, i) => {
         const owner = key === "assemble" ? summary.city : focus;
         const nodeId = `${focus}:${key}`;
-        add(nodeId, { kicker: key === "compile" ? "G1" : key === "gate" ? "G2" : "", title: t.stages[key][0],
-          detail: detailOf(owner, key) || t.stages[key][1], status: status(owner, key, runOver ? "skipped" : "waiting"), stage: key, owner });
-        if (prev) link(prev, nodeId);
-        prev = nodeId;
-      }
-      add(appId, { kicker: t.stages.app[0], title: cityInfo?.name?.[lang] ?? summary.city, detail: cityInfo?.app ?? "", status: status(summary.city, "assemble") === "passed" ? "passed" : "waiting", app: cityInfo?.app });
-      link(prev, appId);
+        const e = ev(owner, key);
+        add(nodeId, { icon: key, kicker: `${lang === "ja" ? "工程" : "Step"} ${i + 1}${key === "compile" ? " · G1" : key === "gate" ? " · G2" : ""}`, title: t.stages[key][0],
+          detail: friendly(key, e?.detail, lang, e?.status) || t.stages[key][1], status: status(owner, key), stage: key, owner, raw: e?.detail });
+        ids.push(nodeId);
+      });
+      add("app", appData);
+      ids.push("app");
+      ids.forEach((id, i) => { if (i > 0 && Math.floor(i / cols) === Math.floor((i - 1) / cols)) link(ids[i - 1], id); });
     }
     for (const e of edges) {
       const target = nodes.find((n) => n.id === e.target);
-      if (target?.data.status === "started") { e.animated = true; e.style = { stroke: "#1d5fbf" }; }
-      if (target?.data.status === "passed") e.style = { stroke: "#1f7a4d" };
+      if (target?.data.status === "started") { e.animated = true; e.className = "live"; }
+      else if (target?.data.status === "passed") e.className = "ok";
     }
-    layout(nodes, edges).then((laid) => setGraph({ nodes: laid, edges }));
+    if (focus) setGraph({ nodes: layoutSteps(nodes, boxSize()), edges });
+    else layoutCity(nodes, edges, boxSize()).then((laid) => setGraph({ nodes: laid, edges }));
   }, [summary, focus, lang, selected, cityInfo, entries]);
+
+  // Fit the map to the canvas whenever its layout changes or the window resizes.
+  // React Flow fits on mount once the cards are measured, so a new layout remounts the map.
+  const layoutKey = graph.nodes.map((n) => `${n.id}@${Math.round(n.position.x)},${Math.round(n.position.y)}`).join("|");
+  useEffect(() => { const on = () => flow.current?.fitView({ padding: 0.12, maxZoom: 1.1 }); addEventListener("resize", on); return () => removeEventListener("resize", on); }, []);
 
   async function locate() {
     setError(""); setEntries([]); setPicked(new Set()); setLocated(null); setLocating(true);
@@ -280,87 +375,109 @@ function App() {
     const body = await r.json();
     setBusy(false);
     if (!r.ok) return setError(body.error);
-    setRunDir(null); setFocus(null); setSelected(null);
+    setRunDir(null); setFocus(null); setSelected(null); setSchemaId(null);
     setTimeout(refresh, 600);
   }
 
   const sel = graph.nodes.find((n) => n.id === selected);
-  const building = state.cities.some((c) => c.building) || Object.values(state.logs).some((l) => l.length && !String(l.at(-1)).startsWith("exit"));
+  const building = state.cities.some((c) => c.building);
   const runStatus = (r) => { const s = summarize(r.events); return s.end ? s.end.status : "started"; };
   const fmt = (iso) => { try { return new Date(iso).toLocaleTimeString(lang === "ja" ? "ja-JP" : "en-US", { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+  const cityLabel = cityInfo?.name?.[lang] ?? summary?.city;
+  const focusTitle = focus && (cityInfo?.procedures.find((p) => p.id === focus)?.title?.[lang] ?? entries.find((e) => e.proc === focus.split("/")[1])?.title ?? focus);
+  const specFor = (n) => n && (n.data.stage === "compile" ? n.data.owner : n.data.focusable);
+  const score = (label, v) => html`<div className=${`score ${v?.any ? "" : "none"}`}><b>${v?.any ? `${v.a}/${v.b}` : t.notScored}</b><span>${label}</span></div>`;
 
   return html`
-  <header>
-    <h1>${t.title}</h1><span className="sub">${t.sub}</span><span className="spacer"></span>
-    <button onClick=${() => setLang(lang === "en" ? "ja" : "en")}>${lang === "en" ? "日本語" : "English"}</button>
+  <header className="top">
+    <div className="brand"><span className="mark"><${Icon} name="factory" /></span>${t.title}</div>
+    ${summary && html`<nav className="crumbs" aria-label="breadcrumb">
+      <span className="sep">/</span>
+      <button className=${!focus && !schemaId ? "cur" : ""} onClick=${() => { setFocus(null); setSelected(null); setSchemaId(null); }}>${cityLabel} · ${t.all}</button>
+      ${focus && html`<span className="sep">/</span><button className=${schemaId ? "" : "cur"} onClick=${() => setSchemaId(null)}>${focusTitle}</button>`}
+      ${schemaId && html`<span className="sep">/</span><button className="cur">${t.stages.compile[0]}</button>`}
+    </nav>`}
+    <span className="spacer"></span>
+    <button className="btn icon" aria-label=${t.theme} title=${t.theme} onClick=${() => setTheme(theme === "dark" ? "light" : "dark")}><${Icon} name=${theme === "dark" ? "sun" : "moon"} /></button>
+    <button className="btn soft" onClick=${() => setLang(lang === "en" ? "ja" : "en")}>${lang === "en" ? "日本語" : "English"}</button>
   </header>
-  <aside>
+  <div className="layout">
+  <aside className="panel left glass">
     <h2>${t.build}</h2>
-    <label for="cityName">${t.cityName}</label>
-    <input id="cityName" type="text" value=${cityName} onInput=${(e) => setCityName(e.target.value)} />
-    <label for="country">${t.country}</label>
-    <select id="country" value=${country} onChange=${(e) => setCountry(e.target.value)} style=${{ width: "100%", font: "inherit", fontSize: 14, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8 }}>
-      <option value="Japan">${t.japan}</option><option value="United States">${t.us}</option>
-    </select>
+    <p className="lead">${t.lead}</p>
+    <label className="field"><span>${t.cityName}</span><input id="cityName" type="text" value=${cityName} onInput=${(e) => setCityName(e.target.value)} /></label>
+    <label className="field"><span>${t.country}</span>
+      <select id="country" value=${country} onChange=${(e) => setCountry(e.target.value)}>
+        <option value="Japan">${t.japan}</option><option value="United States">${t.us}</option>
+      </select></label>
+    <div className="row"><button className=${`btn big block ${located ? "soft" : "primary"}`} disabled=${locating || !cityName.trim()} onClick=${locate}>${locating ? t.finding : t.find}</button></div>
     <p className="hint">${t.locateHint}</p>
-    <div className="row"><button className=${located ? "" : "primary"} disabled=${locating || !cityName.trim()} onClick=${locate}>${locating ? t.finding : t.find}</button></div>
-    ${located && html`<p className="hint" style=${{ marginTop: 12 }}>${t.site}: <a href=${located.home} target="_blank" rel="noopener">${located.name?.[lang] ?? located.name?.en ?? located.name?.ja ?? located.home}</a></p>
-      ${located.guides.length > 1 && html`<label for="guide">${t.guide}</label>
-        <select id="guide" onChange=${(e) => chooseGuide(e.target.value)} style=${{ width: "100%", font: "inherit", fontSize: 14, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8 }}>
+    ${located && html`<div className="found">${t.site}: <a href=${located.home} target="_blank" rel="noopener"><b>${located.name?.[lang] ?? located.name?.en ?? located.name?.ja ?? located.home}</b></a></div>
+      ${located.guides.length > 1 && html`<label className="field"><span>${t.guide}</span>
+        <select id="guide" onChange=${(e) => chooseGuide(e.target.value)}>
           ${located.guides.map((g) => html`<option key=${g.url} value=${g.url}>${g.title}</option>`)}
-        </select>`}`}
-    ${entries.length > 0 && html`<h2>${t.pick} (${picked.size})</h2>
-      <div className="row" style=${{ marginTop: 0, marginBottom: 6 }}><button onClick=${() => setPicked(new Set(entries.slice(0, 12).map((e) => e.url)))}>${t.pickAll}</button></div>
-      <div className="picklist">${entries.map((e) => html`<label className="pick" key=${e.url}>
+        </select></label>`}`}
+    ${entries.length > 0 && html`<div className="row between" style=${{ marginTop: 20 }}><h2 style=${{ margin: 0 }}>${t.pick} (${picked.size})</h2>
+        <button className="btn" onClick=${() => setPicked(new Set(entries.slice(0, 12).map((e) => e.url)))}>${t.pickAll}</button></div>
+      <div className="picklist" style=${{ marginTop: 8 }}>${entries.map((e) => html`<label className="pick" key=${e.url}>
         <input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.size < 12 && next.add(e.url); setPicked(next); }} />
         <span>${e.title}</span></label>`)}</div>
-      <div className="row"><button className="primary" disabled=${!picked.size || busy || building || !city} onClick=${startBuild}>${building ? t.building : t.start}</button></div>`}
+      <div className="row"><button className="btn primary big block" disabled=${!picked.size || busy || building || !city} onClick=${startBuild}>${building ? t.building : t.start}</button></div>`}
     ${error && html`<p className="err" role="alert">${error}</p>`}
-    <details style=${{ marginTop: 16 }}>
-      <summary className="hint" style=${{ cursor: "pointer" }}>${t.more}</summary>
-      <label for="city">${t.city}</label>
-      <input id="city" type="text" value=${city} onInput=${(e) => setCity(e.target.value.trim().toLowerCase())} />
+    <details className="more">
+      <summary>${t.more}</summary>
+      <label className="field"><span>${t.city}</span><input id="city" type="text" value=${city} onInput=${(e) => setCity(e.target.value.trim().toLowerCase())} /></label>
       <p className="hint">${t.cityHint}</p>
-      <label className="pick"><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
+      <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
     </details>
-    <h2>${t.runs}</h2>
-    ${state.runs.slice(0, 6).map((r) => html`<div key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFocus(null); setSelected(null); }}>
-      <b>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? r.city}</b> · ${fmt(r.events[0]?.at)}
-      <span style=${{ float: "right" }} className=${`chip ${runStatus(r)}`}>${t.status[runStatus(r)]}</span></div>`)}
+    ${state.runs.length > 0 && html`<h2>${t.runs}</h2>
+    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFocus(null); setSelected(null); setSchemaId(null); }}>
+      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? r.city}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div>`}
   </aside>
-  <main>
+  <main id="stage">
     ${schemaId ? html`<${SchemaView} id=${schemaId} lang=${lang} onBack=${() => setSchemaId(null)} />` : summary ? html`
-      <div className="crumbs">
-        <a onClick=${() => { setFocus(null); setSelected(null); }}>${cityInfo?.name?.[lang] ?? summary.city} · ${t.all}</a>
-        ${focus && html`<span>›</span><span>${cityInfo?.procedures.find((p) => p.id === focus)?.title?.[lang] ?? focus}</span>`}
+      <div className="context">
+        <div className="grow">
+          <span className="k"><${Icon} name="factory" /> ${t.run} · ${fmt(run.events[0]?.at)} · ${t.cards(graph.nodes.length)}</span>
+          <h1>${cityInfo?.logo && html`<img src=${cityInfo.logo} alt="" />`}${focus ? focusTitle : cityLabel}</h1>
+          <p>${summary.end ? t.stepsDone(headline.done, headline.total) : `${t.running} ${t.stepsDone(headline.done, headline.total)}`}</p>
+          <div className="progress" aria-hidden="true"><i style=${{ width: `${headline.total ? (headline.done / headline.total) * 100 : 0}%` }}></i></div>
+          <div className="scores">${score(t.quotes, headline.quotes)}${score(t.visible, headline.visible)}${score(t.hidden, headline.hidden)}</div>
+        </div>
+        ${headline.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
       </div>
-      <${ReactFlow} nodes=${graph.nodes} edges=${graph.edges} nodeTypes=${nodeTypes} fitView fitViewOptions=${{ padding: 0.25 }}
-        nodesDraggable=${false} nodesConnectable=${false} zoomOnDoubleClick=${false} proOptions=${{ hideAttribution: true }}
-        onNodeClick=${(_, n) => setSelected(n.id)}
-        onNodeDoubleClick=${(_, n) => { if (n.data.focusable) { setFocus(n.data.focusable); setSelected(null); } else if (n.data.app) window.open(n.data.app, "_blank"); }}>
-        <${Background} gap=${24} color="#e3e0da" /><${Controls} showInteractive=${false} />
-      </${ReactFlow}>` : html`<div className="empty">${t.empty}</div>`}
+      <div className="flow" ref=${flowBox}>
+        <${ReactFlow} key=${layoutKey} nodes=${graph.nodes} edges=${graph.edges} nodeTypes=${nodeTypes} onInit=${(inst) => { flow.current = inst; }}
+          fitView fitViewOptions=${{ padding: 0.14, maxZoom: 1.1 }}
+          minZoom=${0.2} maxZoom=${1.6} nodesDraggable=${false} nodesConnectable=${false} zoomOnDoubleClick=${false} proOptions=${{ hideAttribution: true }}
+          onNodeClick=${(_, n) => setSelected(n.id)} onPaneClick=${() => setSelected(null)}
+          onNodeDoubleClick=${(_, n) => { if (n.data.focusable) { setFocus(n.data.focusable); setSelected(null); } else if (n.data.app) window.open(n.data.app, "_blank"); }}>
+          <${Controls} showInteractive=${false} position="bottom-right" />
+        </${ReactFlow}>
+      </div>` : html`<div className="empty"><div><b>${t.emptyTitle}</b>${t.empty}</div></div>`}
   </main>
-  <aside className="right">
+  <aside className="panel right glass inspect">
     <h2>${t.detail}</h2>
-    ${sel ? html`<dl className="detail-panel">
-        <dt>${sel.data.kicker || ""}</dt><dd><b>${sel.data.title}</b> <span className=${`chip ${sel.data.status}`}>${t.status[sel.data.status]}</span></dd>
-        ${sel.data.stage && html`<dt>${lang === "ja" ? "この工程" : "What this step does"}</dt><dd>${t.stages[sel.data.stage][1]}</dd>`}
-        ${sel.data.detail && html`<dt>${lang === "ja" ? "結果" : "Result"}</dt><dd>${sel.data.detail}</dd>`}
-        ${sel.data.app && html`<dd><a className="btn" href=${sel.data.app} target="_blank" rel="noopener">${t.open}</a></dd>`}
-        ${(() => {
-          // The compiled schema behind a procedure card or its "spec" step, when one exists.
-          const specId = sel.data.stage === "compile" ? sel.data.owner : sel.data.focusable;
-          return specId && cityInfo?.procedures.some((p) => p.id === specId) && html`<dd><button className="primary" onClick=${() => setSchemaId(specId)}>${lang === "ja" ? "スキーマを見る" : "View schema"}</button></dd>`;
-        })()}
-      </dl>` : html`<p className="hint">${t.select}</p>`}
-    ${summary && state.logs[summary.city]?.length > 0 && html`<details><summary className="hint" style=${{ cursor: "pointer" }}>${t.log}</summary><pre className="log">${state.logs[summary.city].join("\n")}</pre></details>`}
-    <h2>${t.apps}</h2>
-    ${state.cities.map((c) => html`<div className="city" key=${c.city}>
-      <b>${c.name?.[lang] ?? c.city}</b> ${c.app && html`<a style=${{ float: "right" }} href=${c.app} target="_blank" rel="noopener">${t.open}</a>`}
-      <ul>${c.procedures.map((p) => html`<li key=${p.id}>${p.title[lang]} · v${p.version}${p.g1 ? ` · G1 ${p.g1.verbatim}/${p.g1.checked}` : ""}${p.g2 ? ` · G2 ${p.g2.passed}/${p.g2.total}` : ""}</li>`)}</ul>
-    </div>`)}
-  </aside>`;
+    ${sel ? html`<div>
+        <div className="kick"><span className="ico" style=${{ "--c": `var(${STAGE_COLOR[sel.data.icon] ?? "--n-proc"})`, width: 24, height: 24, borderRadius: 8 }}><${Icon} name=${sel.data.icon} /></span>${sel.data.kicker || t.stages[sel.data.stage]?.[0] || ""}</div>
+        <h3>${sel.data.title}</h3>
+        <span className=${`pill ${sel.data.status}`}>${t.status[sel.data.status]}</span>
+        ${sel.data.stage && html`<div className="sec"><span>${t.whatStep}</span><p>${t.stages[sel.data.stage][1]}</p></div>`}
+        ${sel.data.detail && html`<div className="sec"><span>${t.result}</span><p>${sel.data.detail}</p></div>`}
+        ${sel.data.raw && sel.data.raw !== sel.data.detail && html`<details className="more"><summary>${t.technical}</summary><div className="tech">${sel.data.raw}</div></details>`}
+        <div className="actions">
+          ${(() => { const id = specFor(sel); return id && cityInfo?.procedures.some((p) => p.id === id) && html`<button className="btn primary" onClick=${() => setSchemaId(id)}>${t.schema}</button>`; })()}
+          ${sel.data.app && html`<a className="btn soft" href=${sel.data.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
+        </div>
+      </div>` : html`<p className="hint" style=${{ marginTop: 0 }}>${t.select}</p>`}
+    ${summary && state.logs?.[summary.city]?.length > 0 && html`<details className="more"><summary>${t.log}</summary><pre className="log">${state.logs[summary.city].join("\n")}</pre></details>`}
+    ${state.cities.length > 0 && html`<h2>${t.apps}</h2>
+    <div className="apps">${state.cities.map((c) => html`<a className="appcard" key=${c.city} href=${c.app ?? "#"} target="_blank" rel="noopener">
+      ${c.logo ? html`<img src=${c.logo} alt="" />` : html`<span className="ico" style=${{ "--c": "var(--n-app)" }}><${Icon} name="app" /></span>`}
+      <span><b>${c.name?.[lang] ?? c.city}</b><small>${c.procedures.length} ${lang === "ja" ? "件の手続き" : c.procedures.length === 1 ? "procedure" : "procedures"}</small></span>
+      <span className="go"><${Icon} name="ext" /></span></a>`)}</div>`}
+  </aside>
+  </div>`;
 }
 
 createRoot(document.getElementById("root")).render(html`<${App} />`);

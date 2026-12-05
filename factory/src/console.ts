@@ -92,6 +92,7 @@ export function startConsole(root: string, port = 3300) {
       const theme = runtime.getTheme(city);
       return {
         city, name: theme?.city ?? null, colors: theme?.colors ?? null, app: urls[city] ?? null,
+        logo: theme?.logo && existsSync(repoPath(root, theme.logo)) ? `/api/logo?city=${city}` : null,
         building: running.has(city),
         procedures: runtime.listRequestTypes(city).map((bundle) => {
           const report = runtime.latestReport(bundle.id);
@@ -100,6 +101,8 @@ export function startConsole(root: string, port = 3300) {
             id: bundle.id, title: bundle.title, version: bundle.version, life_events: bundle.life_events ?? [],
             g1: report?.version === bundle.version ? report.g1_citations : null,
             g2: g2 ? { passed: g2.passed, total: g2.total } : null,
+            g2_visible: report?.version === bundle.version && report.g2_visible
+              ? { passed: report.g2_visible.passed, total: report.g2_visible.total } : null,
           };
         }),
       };
@@ -130,12 +133,26 @@ export function startConsole(root: string, port = 3300) {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         return res.end(readFileSync(page));
       }
-      const asset = url.pathname.match(/^\/console\/([a-z0-9-]+\.js)$/);
+      // Page modules, styles and bundled fonts under factory/console only (no dots or slashes beyond the pattern).
+      const asset = url.pathname.match(/^\/console\/((?:fonts\/)?[a-z0-9-]+\.(js|css|woff2))$/);
       if (req.method === "GET" && asset) {
         const file = `${assets}${asset[1]}`;
         if (!existsSync(file)) return send(res, 404, { error: "not found" });
-        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        const type = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", woff2: "font/woff2" }[asset[2]]!;
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": asset[2] === "woff2" ? "max-age=86400" : "no-store" });
         return res.end(readFileSync(file));
+      }
+      if (req.method === "GET" && url.pathname === "/api/logo") {
+        // The city emblem discovered from its official site, shown in the run headline.
+        const city = slug.parse(url.searchParams.get("city"));
+        const logo = createRuntime(root).getTheme(city)?.logo;
+        if (!logo || !logo.startsWith(`sources/${city}/logo.`) || !existsSync(repoPath(root, logo))) return send(res, 404, { error: "not found" });
+        const ext = logo.split(".").pop()!;
+        const type = ({ svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" } as Record<string, string>)[ext];
+        if (!type) return send(res, 404, { error: "not found" });
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store",
+          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff" });
+        return res.end(readFileSync(repoPath(root, logo)));
       }
       if (req.method === "GET" && url.pathname === "/api/bundle") {
         // Compiled specs are public outputs (official facts with quotes); hidden tests are never served.

@@ -1,8 +1,8 @@
 // Schema view for the factory console: a compiled procedure drawn as
 // what the resident answers → the rules → what the resident needs or gets,
 // in plain words, with every card's official quote one click away.
-import React, { useEffect, useMemo, useState } from "react";
-import { ReactFlow, Background, Controls, Handle, Position } from "@xyflow/react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ReactFlow, Controls, Handle, Position } from "@xyflow/react";
 import ELK from "elkjs";
 import htm from "htm";
 
@@ -36,26 +36,33 @@ const S = {
 
 const style = `
 .schema { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.schema-head { padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; border-bottom: 1px solid var(--line); background: var(--panel); }
-.schema-head h3 { margin: 0; font-size: 16px; }
-.schema-head a { color: var(--run); cursor: pointer; font-size: 13px; }
-.schema-head .counts { color: var(--muted); font-size: 13px; }
-.schema-head .ev { font-size: 11px; border-radius: 999px; padding: 2px 8px; background: var(--idle-bg); color: var(--ink); }
+.schema-head { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.schema-head a { color: var(--text-3); cursor: pointer; font-size: 12.5px; text-decoration: none; }
+.schema-head a:hover { color: var(--text); }
+.schema-head h3 { margin: 2px 0 0; font-size: 26px; font-weight: 600; letter-spacing: -.025em; }
+.schema-head h3 .counts { font-size: 14px; font-weight: 500; color: var(--text-3); letter-spacing: 0; margin-left: 6px; }
+.schema-head .counts { color: var(--text-2); font-size: 14px; }
+.schema-head .ev { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 9px; background: rgba(var(--ink), .07); color: var(--text-2); margin-left: 4px; }
 .schema-canvas { position: relative; flex: 1; }
-.scard { width: 220px; border-radius: 12px; background: var(--panel); border: 1.5px solid var(--line); padding: 8px 12px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,.05); cursor: pointer; }
-.scard .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.scard .c { font-size: 12px; color: var(--run); margin-top: 2px; }
-.scard .t { font-weight: 600; line-height: 1.3; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.scard.field { border-color: #c9c5bd; }
-.scard.rule { border-color: var(--run); }
-.scard.doc { border-color: var(--ok); background: var(--ok-bg); }
-.scard.out, .scard.reject { border-color: var(--bad); background: var(--bad-bg); }
-.scard.deadline { border-color: #b26a00; background: #fff4e0; }
-.scard.advice { border-style: dashed; }
-.scard.on { box-shadow: 0 0 0 3px rgba(29,95,191,.25); }
-.schema-quote { position: absolute; left: 12px; bottom: 12px; z-index: 5; max-width: min(520px, calc(100% - 24px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 1.6; box-shadow: 0 4px 12px rgba(0,0,0,.08); }
-.schema-quote q { display: block; font-size: 14px; margin: 4px 0; }
-.schema-quote small { color: var(--muted); word-break: break-all; }
+.scard { width: 240px; border-radius: 18px; background: var(--surface); padding: 12px 16px; font-size: 13px; box-shadow: var(--shadow-card); cursor: pointer;
+  transition: transform .3s var(--ease), box-shadow .25s var(--ease); animation: cardIn .55s var(--ease) both; }
+.scard:hover { transform: translateY(-2px); box-shadow: 0 1px 0 rgba(var(--ink), .05) inset, var(--shadow-lift); }
+.scard .k { font-size: 11.5px; color: var(--c, var(--text-3)); font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.scard .k::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.scard .c { font-size: 12px; color: var(--text-2); margin-top: 6px; padding: 4px 8px; border-radius: 8px; background: rgba(var(--ink), .05); }
+.scard .t { font-weight: 600; font-size: 14px; letter-spacing: -.01em; line-height: 1.35; margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.scard.field { --c: var(--n-discover); }
+.scard.rule { --c: var(--n-compile); }
+.scard.doc { --c: var(--ok); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ok) 45%, transparent), var(--shadow-card); }
+.scard.out, .scard.reject { --c: var(--bad); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--bad) 55%, transparent), var(--shadow-card); }
+.scard.deadline { --c: var(--warn); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn) 50%, transparent), var(--shadow-card); }
+.scard.advice { --c: var(--text-3); background: transparent; box-shadow: inset 0 0 0 1.5px rgba(var(--ink), .12); }
+.scard.on { box-shadow: 0 0 0 1.5px rgba(var(--ink), .5), 0 0 0 6px rgba(var(--ink), .05), var(--shadow-lift); }
+.schema-quote { position: absolute; right: 12px; bottom: 12px; z-index: 5; max-width: min(460px, calc(100% - 24px)); border-radius: 20px; padding: 14px 18px; font-size: 13px; line-height: 1.6;
+  background: var(--elev); backdrop-filter: blur(20px) saturate(1.2); -webkit-backdrop-filter: blur(20px) saturate(1.2); box-shadow: var(--shadow-float); }
+.schema-quote b { font-weight: 600; }
+.schema-quote q { display: block; font-size: 15px; margin: 8px 0 6px; color: var(--text); }
+.schema-quote small { color: var(--text-3); word-break: break-all; }
 `;
 
 function SCard({ data }) {
@@ -94,7 +101,7 @@ function buildGraph(bundle, lang) {
   const s = S[lang];
   const nodes = [], edges = [];
   const node = (id, kind, kicker, title, cite, cond) => nodes.push({ id, type: "s", position: { x: 0, y: 0 }, data: { kind, kicker, title, cite, cond } });
-  const edge = (a, b) => edges.push({ id: `${a}->${b}`, source: a, target: b, style: { stroke: "#c9c5bd" } });
+  const edge = (a, b) => edges.push({ id: `${a}->${b}`, source: a, target: b, type: "smoothstep" });
   for (const f of bundle.intake) node(`f:${f.key}`, "field", `${s.answer} · ${f.required ? s.required : s.optional}`, f.label[lang], f.cite);
   const docKeys = new Set(bundle.documents.map((d) => d.key));
   for (const d of bundle.documents) node(`d:${d.key}`, "doc", s.needs, d.label[lang], d.cite);
@@ -123,7 +130,7 @@ async function layout(nodes, edges) {
   const g = await elk.layout({
     id: "root",
     layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.layered.spacing.nodeNodeBetweenLayers": "64", "elk.spacing.nodeNode": "20" },
-    children: nodes.map((n) => ({ id: n.id, width: 220, height: n.data.cond ? 96 : 78 })),
+    children: nodes.map((n) => ({ id: n.id, width: 240, height: n.data.cond ? 118 : 84 })),
     edges: edges.map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
   });
   const pos = new Map(g.children.map((c) => [c.id, { x: c.x, y: c.y }]));
@@ -136,6 +143,7 @@ export function SchemaView({ id, lang, onBack }) {
   const [error, setError] = useState("");
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
   const [picked, setPicked] = useState(null);
+  const flow = useRef(null);
 
   useEffect(() => {
     if (!document.getElementById("schema-style")) {
@@ -152,6 +160,8 @@ export function SchemaView({ id, lang, onBack }) {
   }, [id]);
   const base = useMemo(() => data ? buildGraph(data.bundle, lang) : null, [data, lang]);
   useEffect(() => { if (base) layout(base.nodes, base.edges).then((nodes) => setGraph({ nodes, edges: base.edges })); }, [base]);
+  // React Flow fits on mount once cards are measured; the laid-out graph arrives after the first render, so remount then.
+  const layoutKey = graph.nodes.map((n) => `${n.id}@${Math.round(n.position.x)},${Math.round(n.position.y)}`).join("|");
 
   if (error) return html`<div className="empty">${error}</div>`;
   if (!data) return html`<div className="empty">${s.loading}</div>`;
@@ -168,10 +178,11 @@ export function SchemaView({ id, lang, onBack }) {
       ${(bundle.life_events ?? []).length > 0 && html`<span className="counts">${s.lifeEvents}: ${bundle.life_events.map((e) => html`<span key=${e} className="ev">${s.events[e] ?? e}</span> `)}</span>`}
     </div>
     <div className="schema-canvas">
-      <${ReactFlow} nodes=${shown} edges=${graph.edges} nodeTypes=${nodeTypes} fitView fitViewOptions=${{ padding: 0.2 }}
+      <${ReactFlow} key=${layoutKey} nodes=${shown} edges=${graph.edges} nodeTypes=${nodeTypes} onInit=${(inst) => { flow.current = inst; }} minZoom=${0.2}
+        fitView fitViewOptions=${{ padding: 0.12, maxZoom: 1.1 }}
         nodesDraggable=${false} nodesConnectable=${false} zoomOnDoubleClick=${false} proOptions=${{ hideAttribution: true }}
         onNodeClick=${(_, n) => setPicked(n.id)} onPaneClick=${() => setPicked(null)}>
-        <${Background} gap=${24} color="#e3e0da" /><${Controls} showInteractive=${false} />
+        <${Controls} showInteractive=${false} position="bottom-left" />
       </${ReactFlow}>
       <div className="schema-quote" aria-live="polite">
         ${sel ? html`<div><b>${sel.data.title}</b></div>
