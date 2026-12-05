@@ -29,6 +29,7 @@
   label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
   input[type=text], input[type=url] { width: 100%; font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
   .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; line-height: 1.5; }
+  .picklist { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
   .pick { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
   .pick small { color: var(--muted); display: block; }
   .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
@@ -82,9 +83,10 @@ const elk = new ELK();
 const T = {
   en: {
     title: "City Hall AI Factory", sub: "Official sources in, tested city apps out",
-    build: "Build a city app", city: "City (short name)", cityHint: "e.g. shibuya, boston",
-    index: "Official page that lists procedures", indexHint: "A city guide such as Shibuya's 引っ越し (moving) page. The factory only reads official government sites.",
-    find: "Find procedures", pick: "Pick the procedures to build", gates: "Also run the private tests (the city app must be running)",
+    build: "Build a city app", city: "City short name", cityHint: "Worked out from the site; change it only if needed.",
+    index: "The city's official guide page", indexHint: "For example Shibuya's moving guide. The factory reads official government sites only.",
+    find: "Find procedures", pick: "Which procedures?", pickAll: "Select up to 12", more: "Details",
+    gates: "Also run the private tests (needs the city app running)",
     start: "Build app", building: "Building…", runs: "Factory runs", apps: "City apps", open: "Open app",
     empty: "Start a run on the left, or pick an earlier run. Each card is a step the factory takes; they light up as it works.",
     all: "All procedures", detail: "Details", select: "Click a card to see what happened. Double-click a procedure to see its steps.",
@@ -101,9 +103,10 @@ const T = {
   },
   ja: {
     title: "City Hall AI Factory", sub: "公式資料から、検証済みの自治体アプリへ",
-    build: "自治体アプリをつくる", city: "自治体（英字の短い名前）", cityHint: "例: shibuya、boston",
-    index: "手続きが並んでいる公式ページ", indexHint: "渋谷区の「引っ越し」ページなどの案内ページ。ファクトリーは公式の行政サイトだけを読み取ります。",
-    find: "手続きを探す", pick: "つくる手続きを選ぶ", gates: "非公開テストも実行する（自治体アプリの起動が必要）",
+    build: "自治体アプリをつくる", city: "自治体の短い名前（英字）", cityHint: "サイトから自動で設定します。必要なときだけ変更してください。",
+    index: "自治体の公式案内ページ", indexHint: "例: 渋谷区の引っ越しガイド。ファクトリーは公式の行政サイトだけを読み取ります。",
+    find: "手続きを探す", pick: "どの手続きをつくりますか？", pickAll: "最大12件を選択", more: "詳細",
+    gates: "非公開テストも実行する（自治体アプリの起動が必要）",
     start: "アプリをつくる", building: "作成中…", runs: "実行履歴", apps: "自治体アプリ", open: "アプリを開く",
     empty: "左から実行を始めるか、過去の実行を選んでください。カードはファクトリーの各工程で、進むにつれて色が変わります。",
     all: "すべての手続き", detail: "詳細", select: "カードをクリックすると結果を表示します。手続きをダブルクリックすると工程を表示します。",
@@ -119,6 +122,14 @@ const T = {
     },
   },
 };
+
+// city.shibuya.tokyo.jp → shibuya, www.city.shinjuku.lg.jp → shinjuku, www.boston.gov → boston.
+function cityFromUrl(value) {
+  try {
+    const parts = new URL(value).hostname.split(".").filter((p) => !["www", "city", "lg", "jp", "tokyo", "gov", "go", "us"].includes(p));
+    return (parts[0] ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+  } catch { return ""; }
+}
 
 function stageKey(stage) {
   if (stage.startsWith("discover")) return "discover";
@@ -269,22 +280,26 @@ function App() {
   </header>
   <aside>
     <h2>${t.build}</h2>
-    <label for="city">${t.city}</label>
-    <input id="city" type="text" value=${city} onInput=${(e) => setCity(e.target.value.trim().toLowerCase())} />
-    <p className="hint">${t.cityHint}</p>
     <label for="index">${t.index}</label>
-    <input id="index" type="url" value=${index} onInput=${(e) => setIndex(e.target.value.trim())} />
+    <input id="index" type="url" value=${index} onInput=${(e) => { setIndex(e.target.value.trim()); const c = cityFromUrl(e.target.value.trim()); if (c) setCity(c); }} />
     <p className="hint">${t.indexHint}</p>
     <div className="row"><button onClick=${findProcedures}>${t.find}</button></div>
     ${entries.length > 0 && html`<h2>${t.pick} (${picked.size})</h2>
-      ${entries.map((e) => html`<label className="pick" key=${e.url}>
-        <input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.add(e.url); setPicked(next); }} />
-        <span>${e.title}<small>${e.proc}</small></span></label>`)}
-      <label className="pick"><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
-      <div className="row"><button className="primary" disabled=${!picked.size || busy || building} onClick=${startBuild}>${building ? t.building : t.start}</button></div>`}
+      <div className="row" style=${{ marginTop: 0, marginBottom: 6 }}><button onClick=${() => setPicked(new Set(entries.slice(0, 12).map((e) => e.url)))}>${t.pickAll}</button></div>
+      <div className="picklist">${entries.map((e) => html`<label className="pick" key=${e.url}>
+        <input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.size < 12 && next.add(e.url); setPicked(next); }} />
+        <span>${e.title}</span></label>`)}</div>
+      <div className="row"><button className="primary" disabled=${!picked.size || busy || building || !city} onClick=${startBuild}>${building ? t.building : t.start}</button></div>`}
     ${error && html`<p className="err" role="alert">${error}</p>`}
+    <details style=${{ marginTop: 16 }}>
+      <summary className="hint" style=${{ cursor: "pointer" }}>${t.more}</summary>
+      <label for="city">${t.city}</label>
+      <input id="city" type="text" value=${city} onInput=${(e) => setCity(e.target.value.trim().toLowerCase())} />
+      <p className="hint">${t.cityHint}</p>
+      <label className="pick"><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
+    </details>
     <h2>${t.runs}</h2>
-    ${state.runs.map((r) => html`<div key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFocus(null); setSelected(null); }}>
+    ${state.runs.slice(0, 6).map((r) => html`<div key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFocus(null); setSelected(null); }}>
       <b>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? r.city}</b> · ${fmt(r.events[0]?.at)}
       <span style=${{ float: "right" }} className=${`chip ${runStatus(r)}`}>${t.status[runStatus(r)]}</span></div>`)}
   </aside>
@@ -309,7 +324,7 @@ function App() {
         ${sel.data.detail && html`<dt>${lang === "ja" ? "結果" : "Result"}</dt><dd>${sel.data.detail}</dd>`}
         ${sel.data.app && html`<dd><a className="btn" href=${sel.data.app} target="_blank" rel="noopener">${t.open}</a></dd>`}
       </dl>` : html`<p className="hint">${t.select}</p>`}
-    ${summary && state.logs[summary.city]?.length > 0 && html`<h2>${t.log}</h2><pre className="log">${state.logs[summary.city].join("\n")}</pre>`}
+    ${summary && state.logs[summary.city]?.length > 0 && html`<details><summary className="hint" style=${{ cursor: "pointer" }}>${t.log}</summary><pre className="log">${state.logs[summary.city].join("\n")}</pre></details>`}
     <h2>${t.apps}</h2>
     ${state.cities.map((c) => html`<div className="city" key=${c.city}>
       <b>${c.name?.[lang] ?? c.city}</b> ${c.app && html`<a style=${{ float: "right" }} href=${c.app} target="_blank" rel="noopener">${t.open}</a>`}
