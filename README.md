@@ -5,6 +5,8 @@
 **A software factory that turns a city's official website into a resident AI app, and keeps it up to date.**
 Built at SanFransokyo #3 (c0mpiled-15) for YC's Request for Startups: **AI for Local Governments**.
 
+![Onboarding Shibuya: the factory found the official site, read 40 pages and listed 30 procedures; staff picked 3](docs/images/shibuya-pick.png)
+
 ## What it does
 
 A city worker types the name of their city. The factory:
@@ -20,6 +22,17 @@ A city worker types the name of their city. The factory:
 The **factory console** shows each city's build as a live map, with an activity log, the tests and their results, a preview of the app, and a publish step. It ships in English and Japanese.
 
 The **resident app** shows each city's procedures by life event ("Moving in"). It turns a date into deadlines, each quoted from the city's own site, for example Shibuya's 「渋谷区に住みはじめた日から14日以内」 (within 14 days of starting to live in Shibuya).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![San Francisco onboarding](docs/images/sf-onboarding.png) | ![Shibuya build map](docs/images/shibuya-map.png) |
+| **A second city, same factory.** Each city starts with a welcome card (Wikipedia, credited). | **The build as a live map:** procedure → citations checked → app assembled. |
+| ![San Francisco tests](docs/images/sf-tests.png) | ![Shibuya resident app deadline](docs/images/app-deadline.png) |
+| **Tests the factory wrote:** resident question, expected answer, the official quote, the app's answer and the judge's verdict. | **The resident app:** a move-in date becomes deadlines, each quoted from city.shibuya.tokyo.jp. |
+| ![Shibuya resident app in Japanese](docs/images/app-ja.png) | ![Maintain panel](docs/images/maintain.png) |
+| **Bilingual:** the same app in Japanese, organised by life event. | **Maintain:** check the official site for updates, add a link or clarification, see resident reports. |
 
 ## Demo
 
