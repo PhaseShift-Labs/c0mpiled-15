@@ -450,7 +450,7 @@ function App() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === "light" ? "light" : "dark");
   const t = T[lang];
   const [state, setState] = useState({ cities: [], runs: [], logs: {} });
-  const [city, setCity] = useState("");
+  const [city, setCity] = useState(() => new URLSearchParams(location.search).get("city") ?? "");
   const [cityName, setCityName] = useState("Shibuya");
   const [candidates, setCandidates] = useState([]);
   const [located, setLocated] = useState(null);
