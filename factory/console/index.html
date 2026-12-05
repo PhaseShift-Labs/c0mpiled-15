@@ -42,7 +42,7 @@ const T = {
     noProcedures: "No procedure pages found on this guide. Try another guide above.",
     notGov: "Not on a government domain — the factory can't use it as official evidence yet", notFound: (q) => `Couldn't find an official site for ${q}. Try adding the country (e.g. "London, Canada").`,
     locateHint: "Reads official government sites only.",
-    find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select all", clear: "Clear", likely: (n) => `${n} likely procedure${n === 1 ? "" : "s"} selected`, officialPage: "Official page", more: "Options",
+    find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select all", clear: "Clear", likely: (n) => `${n} likely procedure${n === 1 ? "" : "s"} selected`, otherPages: (n) => `Other pages on this guide (${n})`, noLikely: "This page lists advice and news rather than procedures. Try another guide above.", officialPage: "Official page", more: "Options",
     fast: "Fast build: faster model, open the app first, test after", testingBg: "Testing in the background…", buildingApp: "Building…",
     gates: "Also test the app (needs the city app running)",
     start: (n) => `Build ${n} procedure${n === 1 ? "" : "s"}`, building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
@@ -70,7 +70,7 @@ const T = {
     noProcedures: "この案内ページには手続きのページが見つかりませんでした。上で別の案内ページを選んでください。",
     notGov: "行政専用ドメインではないため、公式資料として使えません", notFound: (q) => `${q}の公式サイトが見つかりませんでした。国名も入れてみてください（例: "London, Canada"）。`,
     locateHint: "公式の行政サイトだけを読み取ります。",
-    find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "すべて選択", clear: "クリア", likely: (n) => `手続きと思われる${n}件を選択済み`, officialPage: "公式ページ", more: "オプション",
+    find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "すべて選択", clear: "クリア", likely: (n) => `手続きと思われる${n}件を選択済み`, otherPages: (n) => `この案内ページのその他のリンク（${n}件）`, noLikely: "このページは手続きではなく案内やお知らせの一覧です。上で別の案内ページを選んでください。", officialPage: "公式ページ", more: "オプション",
     fast: "高速ビルド：速いモデルでまずアプリを公開し、テストは後で実行", testingBg: "バックグラウンドで検証中…", buildingApp: "作成中…",
     gates: "アプリの検証も行う（自治体アプリの起動が必要）",
     start: (n) => `${n}件の手続きをつくる`, building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
@@ -310,6 +310,11 @@ function App() {
   const [fast, setFast] = useState(true);
   const [guideUrl, setGuideUrl] = useState(null);
   // Pre-tick the entries triage marked as real procedures (up to 12); the operator can change the selection.
+  // One procedure row: tick to build, link to its official page (the link never toggles the box).
+  const pickRow = (e) => html`<div className="pick" key=${e.url}>
+        <label className="pick-main"><input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.size < 24 && next.add(e.url); setPicked(next); }} />
+        <span>${e.title}</span></label>
+        <a className="pick-link" href=${e.url} target="_blank" rel="noopener" title=${t.officialPage} aria-label=${`${t.officialPage}: ${e.title}`} onClick=${(ev) => ev.stopPropagation()}><${Icon} name="ext" /></a></div>`;
   const preselect = (list) => new Set((list ?? []).filter((e) => e.likely).slice(0, 12).map((e) => e.url));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -537,10 +542,11 @@ function App() {
           <button className="btn" onClick=${() => setPicked(new Set(entries.slice(0, 24).map((e) => e.url)))}>${t.pickAll}</button>
           <button className="btn" onClick=${() => setPicked(new Set())}>${t.clear}</button></span></div>
       ${entries.some((e) => e.likely) && html`<p className="hint">${t.likely(entries.filter((e) => e.likely && picked.has(e.url)).length)}</p>`}
-      <div className="picklist" style=${{ marginTop: 8 }}>${entries.map((e) => html`<div className="pick" key=${e.url}>
-        <label className="pick-main"><input type="checkbox" checked=${picked.has(e.url)} onChange=${() => { const next = new Set(picked); next.has(e.url) ? next.delete(e.url) : next.size < 24 && next.add(e.url); setPicked(next); }} />
-        <span>${e.title}</span></label>
-        <a className="pick-link" href=${e.url} target="_blank" rel="noopener" title=${t.officialPage} aria-label=${`${t.officialPage}: ${e.title}`} onClick=${(ev) => ev.stopPropagation()}><${Icon} name="ext" /></a></div>`)}</div>
+      ${entries.length > 0 && !entries.some((e) => e.likely) && html`<p className="hint">${t.noLikely}</p>`}
+      <div className="picklist" style=${{ marginTop: 8 }}>${entries.filter((e) => e.likely || !entries.some((x) => x.likely)).map(pickRow)}</div>
+      ${entries.some((e) => e.likely) && entries.some((e) => !e.likely) && html`<details className="more" style=${{ marginTop: 8 }}>
+        <summary>${t.otherPages(entries.filter((e) => !e.likely).length)}</summary>
+        <div className="picklist">${entries.filter((e) => !e.likely).map(pickRow)}</div></details>`}
       <div className="row"><button className="btn primary big block" disabled=${!picked.size || busy || building || !city} onClick=${startBuild}>${building ? t.building : t.start(picked.size)}</button></div>`}
     ${error && html`<p className="err" role="alert">${error}</p>`}
     <details className="more">

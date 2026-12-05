@@ -14,6 +14,8 @@ export type CityCandidate = {
   // government-domain: only a government can hold the domain, so its pages are official evidence.
   // needs-confirmation: shown so the person sees it, but it can't be built from (a click never makes it official).
   official: "government-domain" | "needs-confirmation";
+  // Whether this body runs everyday resident procedures (false for e.g. a regional authority); undefined if unknown.
+  residentServices?: boolean;
   guides: { title: string; url: string }[];
 };
 
@@ -21,6 +23,10 @@ const suggestion = z.object({
   name_en: z.string().min(1).max(80), name_local: z.string().max(80).nullish().transform((v) => v ?? undefined),
   region: z.string().max(80).nullish().transform((v) => v ?? undefined), country: z.string().min(2).max(60),
   home: z.url(),
+  // What this body is, in a few words ("London borough", "regional authority", "the Square Mile"), so look-alike
+  // names are distinguishable; and whether it runs everyday resident procedures (registration, tax, benefits).
+  kind: z.string().max(60).nullish().transform((v) => v ?? undefined),
+  resident_services: z.boolean().nullish().transform((v) => v ?? undefined),
 });
 
 /**
@@ -43,10 +49,14 @@ export async function resolveCity(query: string, model?: CompilerModel, fetcher:
     }));
   }
   const raw = JSON.parse(await model.generate(
-    `List the municipalities (cities, wards, towns) that "${text}" may refer to, most likely first, at most 5. ` +
-    `For each give the English name, the local-language name, the region/state/prefecture, the country and the ` +
-    `official municipal government home page URL. Only real municipal governments; never guess a URL you don't know. ` +
-    `Reply {"candidates":[{"name_en","name_local","region","country","home"}]}.`));
+    `List the local governments that "${text}" may refer to, most likely first, at most 5. Prefer the body that runs ` +
+    `everyday resident procedures (residence registration, local tax, benefits, permits). Where a city is split into ` +
+    `districts that each run those services (e.g. London's 32 boroughs, Tokyo's 23 wards), list the most-populous ` +
+    `few districts instead of the umbrella body, and include an umbrella/regional authority only if it runs them. ` +
+    `For each give the English name, the local-language name, the region/state/prefecture, the country, a few-word ` +
+    `kind (e.g. "London borough", "regional authority", "city"), resident_services (true/false) and the official home ` +
+    `page URL. Only real governments; never guess a URL you don't know. ` +
+    `Reply {"candidates":[{"name_en","name_local","region","country","kind","resident_services","home"}]}.`));
   // A suggestion without a usable home page is dropped, not allowed to fail the others.
   const suggestions = (Array.isArray(raw?.candidates) ? raw.candidates : []).slice(0, 5)
     .flatMap((c: unknown) => { const parsed = suggestion.safeParse(c); return parsed.success ? [parsed.data] : []; });
@@ -61,14 +71,22 @@ export async function resolveCity(query: string, model?: CompilerModel, fetcher:
       const $ = load(await response.text());
       const page = `${$("title").text()} ${$("img[alt]").map((_, el) => el.attribs.alt).get().join(" ")} ${$("body").text()}`.toLowerCase();
       // The page must name the place (English or local name, "City of" stripped) or the query itself.
+      // Match the distinctive part of the name: "London Borough of Croydon" appears as "Croydon Council".
+      const generic = /\b(?:london borough of|royal borough of|borough of|city of|county of|town of|village of|council|metropolitan|municipality|district|ward|city|town|village)\b/g;
       const names = [c.name_en, c.name_local, text].filter((n): n is string => !!n)
-        .map((n) => n.toLowerCase().replace(/^city of /, "").replace(/ city$/, "")).filter((n) => n.length >= 2);
+        .flatMap((n) => {
+          const lower = n.toLowerCase().replace(/\(.*?\)/g, " ");
+          return [lower.trim(), lower.replace(generic, " ").replace(/\s+/g, " ").trim()];
+        })
+        .filter((n) => n.length >= 2);
       if (!names.some((n) => page.includes(n))) return;
       $("script, style, noscript").remove();
       const official = isGovernmentHost(final.hostname) ? "government-domain" : "needs-confirmation";
       return {
         slug: citySlug(c.name_en) || citySlug(text), name: { en: c.name_en, local: c.name_local }, country: c.country,
-        label: [c.name_en, c.region, c.country].filter(Boolean).join(", "), home: final.href, official,
+        // The kind keeps look-alikes apart: "London — regional authority" vs "City of London — the Square Mile".
+        label: [c.kind ? `${c.name_en} (${c.kind})` : c.name_en, c.region, c.country].filter(Boolean).join(", "),
+        home: final.href, official, residentServices: c.resident_services,
         // Guides need officialUrl, which accepts government domains only.
         guides: official === "government-domain" ? guidesFrom($, final) : [],
       };
@@ -78,5 +96,8 @@ export async function resolveCity(query: string, model?: CompilerModel, fetcher:
   }));
   // Different suggestions can land on the same site; keep the first (most likely) of each.
   const seen = new Set<string>();
-  return checked.filter((c): c is CityCandidate => !!c && !seen.has(c.home) && !!seen.add(c.home));
+  const unique = checked.filter((c): c is CityCandidate => !!c && !seen.has(c.home) && !!seen.add(c.home));
+  // Bodies that run resident procedures first; keep the model's order otherwise.
+  return unique.map((c, i) => ({ c, i })).sort((a, b) =>
+    Number(a.c.residentServices === false) - Number(b.c.residentServices === false) || a.i - b.i).map(({ c }) => c);
 }
