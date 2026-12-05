@@ -9,7 +9,6 @@ const citation = z.object({ source: text, quote: z.string().min(1) });
 const severity = z.enum(["blocking", "advisory"]);
 const inputType = z.enum(["enum", "text", "number", "boolean", "date"]);
 export const intakeFormat = z.enum([
-  "my_number", // Japan individual number: 12 digits with a check digit (never filled into a PDF; see forms)
   "postal_code_jp", "phone_jp", "zip_us", "phone_us", "email",
   "kana", // katakana or hiragana (フリガナ)
   "digits", "past_date", // e.g. date of birth

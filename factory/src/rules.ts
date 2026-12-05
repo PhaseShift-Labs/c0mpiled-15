@@ -9,16 +9,6 @@ type IntakeField = RequestType["intake"][number];
 type Comparison = { key: string; op: string; value: string | boolean | number };
 
 // A literal in a rule must belong to the same value domain we accept from a resident.
-/** Japan's individual number (マイナンバー): 12 digits whose last digit is a check digit over the first 11. */
-export function validMyNumber(value: string): boolean {
-  const digits = value.replace(/[\s-]/g, "");
-  if (!/^\d{12}$/.test(digits)) return false;
-  let sum = 0;
-  for (let n = 1; n <= 11; n++) sum += Number(digits[11 - n]) * (n <= 6 ? n + 1 : n - 5);
-  const remainder = sum % 11;
-  return Number(digits[11]) === (remainder <= 1 ? 0 : 11 - remainder);
-}
-
 /** Why a value doesn't fit its field, or undefined when it does. Reasons are codes the app can translate. */
 export function intakeProblem(field: IntakeField, value: unknown): string | undefined {
   switch (field.type) {
@@ -36,7 +26,6 @@ export function intakeProblem(field: IntakeField, value: unknown): string | unde
   const text = value.normalize("NFKC").trim();
   if (field.max_length !== undefined && text.length > field.max_length) return "too_long";
   switch (field.format) {
-    case "my_number": return validMyNumber(text) ? undefined : "invalid_my_number";
     case "postal_code_jp": return /^\d{3}-?\d{4}$/.test(text) ? undefined : "invalid_postal_code";
     case "phone_jp": return /^0\d{9,10}$/.test(text.replace(/[\s()-]/g, "")) ? undefined : "invalid_phone";
     case "zip_us": return /^\d{5}(?:-\d{4})?$/.test(text) ? undefined : "invalid_zip";
@@ -97,9 +86,11 @@ export function validateRules(bundle: RequestType): void {
     if (field.format === "past_date" && field.type !== "date") {
       throw new Error(`past_date needs a date field / past_date は日付項目のみ: ${field.key}`);
     }
-    // An individual number is written on the official form by the resident; the factory never collects it for filling.
-    if (field.format === "my_number" && (field.required || Object.values(bundle.form?.fields ?? {}).includes(field.key))) {
-      throw new Error(`my_number must be optional and never filled into the PDF / 個人番号は任意項目とし、PDF に記入しない: ${field.key}`);
+    if (field.max_length !== undefined && field.type !== "text") {
+      throw new Error(`max_length needs a text field / max_length はテキスト項目のみ: ${field.key}`);
+    }
+    if ((field.min !== undefined || field.max !== undefined) && field.type !== "number") {
+      throw new Error(`min/max need a number field / min・max は数値項目のみ: ${field.key}`);
     }
   }
   let hasRequiredScope = false;

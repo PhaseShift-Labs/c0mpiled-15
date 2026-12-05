@@ -37,9 +37,10 @@ variable, or denominated in another currency, and zero only when explicitly free
 Put verified fee conditions and amounts in their original currency in cited rule explanations. Never put a benefit
 payment amount in fee_jpy. Do not request bank account numbers as intake facts.
 Model the official form's fields as typed intake: give each field the format the form requires when it has one
-(format: my_number for 個人番号 (12 digits), postal_code_jp for 郵便番号, phone_jp/phone_us, zip_us, email, kana for
-フリガナ, digits, past_date for 生年月日), max_length when the form limits it, and min/max for numbers. A my_number
-field is never required and is never mapped into form.fields: residents write it on the official form themselves.
+(format: postal_code_jp for 郵便番号, phone_jp/phone_us, zip_us, email, kana for フリガナ, digits, past_date for
+生年月日), max_length for text fields the form limits, and min/max for number fields. Never model an individual number
+(個人番号, マイナンバー), a residence card number or any other national ID as intake, and never map one into form.fields:
+the resident writes it on the official form by hand. If the form has such a field, say so in a cited rule explanation.
 Use bilingual labels and explanations. Phrase each boolean intake label as a plain, positive yes/no question a
 resident can answer (e.g. "Does the work follow the property's current zoning?"), never a negation or two questions
 joined together; name the fact key in the same positive sense. Use snake_case keys for facts and documents, and kebab-case channel ids.

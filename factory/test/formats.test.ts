@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { intakeProblem, validateRules, validMyNumber } from "../src/rules.ts";
+import { intakeProblem, validateRules } from "../src/rules.ts";
 import { checkBundle } from "../src/runtime.ts";
-import type { RequestType } from "../src/types.ts";
+import { intakeFormat, type RequestType } from "../src/types.ts";
 
 type Field = RequestType["intake"][number];
 const field = (over: Partial<Field>): Field => ({ key: "x", type: "text", label: { en: "X", ja: "X" }, required: true, cite: "c1", ...over });
 
-test("official form formats: My Number check digit, postal code, phone, kana, date of birth, limits", () => {
-  // 12 digits whose last digit is the check digit over the first 11 (fictional numbers).
-  assert.equal(validMyNumber("123456789018"), true);
-  assert.equal(validMyNumber("1234 5678 9018"), true);
-  assert.equal(validMyNumber("123456789012"), false, "wrong check digit");
-  assert.equal(validMyNumber("12345678901"), false, "11 digits");
+test("official form formats: postal code, phone, kana, date of birth, limits", () => {
   assert.equal(intakeProblem(field({ format: "postal_code_jp" }), "150-8010"), undefined);
   assert.equal(intakeProblem(field({ format: "postal_code_jp" }), "1508"), "invalid_postal_code");
   assert.equal(intakeProblem(field({ format: "phone_jp" }), "03-3463-1211"), undefined);
@@ -26,20 +21,22 @@ test("official form formats: My Number check digit, postal code, phone, kana, da
   assert.equal(intakeProblem(field({ format: "email" }), "a@b"), "invalid_email");
 });
 
-test("a check reports which field is invalid and why, and rules never act on an invalid value", () => {
+test("a check reports which field is invalid and why; constraints are type-checked; no national ID format exists", () => {
   const bundle = {
     id: "testville/move-in", version: 1, effective_from: "2026-12-05", kind: "notification",
     title: { en: "Move-in", ja: "転入届" }, department: { name: { en: "D", ja: "D" }, phone: "0", cite: "c1" },
     channels: [{ id: "window", fee_jpy: 0, online: false, cite: "c1" }],
-    intake: [field({ key: "postal_code", format: "postal_code_jp" }), field({ key: "my_number", format: "my_number", required: false })],
+    intake: [field({ key: "postal_code", format: "postal_code_jp" }), field({ key: "furigana", format: "kana", required: false })],
     rules: [], documents: [], citations: { c1: { source: "s", quote: "q" } },
   } as RequestType;
-  const bad = checkBundle(bundle, { postal_code: "15", my_number: "123456789012" });
+  const bad = checkBundle(bundle, { postal_code: "15", furigana: "Shibuya" });
   assert.equal(bad.outcome, "incomplete");
-  assert.deepEqual(bad.invalid, [{ key: "postal_code", reason: "invalid_postal_code" }, { key: "my_number", reason: "invalid_my_number" }]);
+  assert.deepEqual(bad.invalid, [{ key: "postal_code", reason: "invalid_postal_code" }, { key: "furigana", reason: "not_kana" }]);
   assert.equal(checkBundle(bundle, { postal_code: "150-8010" }).outcome, "valid");
   assert.equal(checkBundle(bundle, { postal_code: "150-8010" }).invalid, undefined);
-  // The schema may not require a My Number or fill it into the official PDF.
-  assert.throws(() => validateRules({ ...bundle, intake: [field({ key: "my_number", format: "my_number", required: true })] }), /my_number/);
+  // Constraints must match the field type; there is no format for national ID numbers at all.
+  assert.throws(() => validateRules({ ...bundle, intake: [field({ key: "n", type: "number", max_length: 3 })] }), /max_length/);
+  assert.throws(() => validateRules({ ...bundle, intake: [field({ key: "t", min: 1 })] }), /min\/max/);
+  assert.equal(intakeFormat.safeParse("my_number").success, false, "no schema field can hold an individual number");
   assert.throws(() => validateRules({ ...bundle, intake: [field({ key: "n", type: "number", format: "postal_code_jp" })] }), /text field/);
 });
