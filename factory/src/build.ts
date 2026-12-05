@@ -146,15 +146,11 @@ export async function build(root: string, city: string, procedures: { proc: stri
     });
     // Dataflow: each step starts as soon as its inputs exist. Tests and schema both need only the cached sources,
     // so they run at once; the author never sees the schema. testsFirst restores the strict order.
-    let schemaOk: boolean;
-    if (deps.testsFirst) {
-      await authorStep();
-      schemaOk = await compileStep();
-    } else [, schemaOk] = await Promise.all([authorStep(), compileStep()]);
-    if (schemaOk) {
+    // Watch it grow: add this procedure to the city's app the moment its schema passes, without waiting for its tests
+    // (assembly is serialised, since every procedure shares the city's app; the final assembly below retries a miss).
+    const joinApp = async (ok: boolean) => {
+      if (!ok) return ok;
       compiled.push(id);
-      // Watch it grow: add this procedure to the city's app as soon as its schema passes (assembly is serialised,
-      // since every procedure shares the city's app). A failure here is retried by the final assembly below.
       await (assembling = assembling.then(() => {
         try {
           const { pages } = assemble(root, city);
@@ -164,7 +160,12 @@ export async function build(root: string, city: string, procedures: { proc: stri
           log(`  live assembly deferred: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
         }
       }));
-    }
+      return ok;
+    };
+    if (deps.testsFirst) {
+      await authorStep();
+      await joinApp(await compileStep());
+    } else await Promise.all([authorStep(), compileStep().then(joinApp)]);
   };
   const queue = [...procedures];
   const concurrency = Math.max(1, deps.concurrency ?? (Number(process.env.FACTORY_BUILD_CONCURRENCY) || 8));
