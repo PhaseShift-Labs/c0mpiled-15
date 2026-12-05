@@ -74,13 +74,17 @@ ${JSON.stringify(Object.fromEntries(sources))}`;
   throw new Error("No valid bundle / 有効なバンドルがありません");
 }
 
+let lastReportMs = 0;
+
 export function saveGateReport(
   root: string,
   bundle: RequestType,
   citations: GateReport["g1_citations"],
   holdouts?: GateReport["g2_holdouts"],
 ) {
-  const run = new Date().toISOString();
+  // Failed and accepted attempts can finish in the same wall-clock millisecond.
+  lastReportMs = Math.max(Date.now(), lastReportMs + 1);
+  const run = new Date(lastReportMs).toISOString();
   writeJson(root, `runs/${run.replaceAll(":", "-")}-${randomUUID().slice(0, 8)}/report.json`, {
     run, request_type: bundle.id, version: bundle.version, g1_citations: citations,
     g2_holdouts: holdouts, published: false,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -93,6 +93,7 @@ test("G1 normalizes width and whitespace, but fails dangling or weak citations",
 });
 
 test("compile retries a failed G1 and supplies the bundle to runtime, PDF and assembler", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-05T07:40:00Z") });
   const root = scratch(t);
   await mockDiscovery(root);
   const invalid = structuredClone(pattern);
@@ -110,6 +111,10 @@ test("compile retries a failed G1 and supplies the bundle to runtime, PDF and as
   assert.equal(result.verbatim, 4);
   const runtime = createRuntime(root);
   assert.deepEqual(runtime.listRequestTypes("shibuya"), [result.bundle]);
+  const runs = readdirSync(join(root, "runs"))
+    .map((dir) => JSON.parse(readFileSync(join(root, "runs", dir, "report.json"), "utf8")).run);
+  assert.equal(runs.length, 2);
+  assert.notEqual(runs[0], runs[1], "attempt timestamps must differ even with a frozen clock");
   assert.equal(runtime.latestReport(id)?.g1_citations.verbatim, 4);
   const finding = runtime.check(id, { requester_relation: "proxy" });
   assert.equal(finding.outcome, "needs_documents");
