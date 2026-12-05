@@ -3,6 +3,7 @@ import { assemble } from "./assemble.ts";
 import { gate } from "./gate.ts";
 import { authorHoldouts } from "./holdout-author.ts";
 import { runPublicJourney } from "./journey.ts";
+import { repair } from "./repair.ts";
 import { anthropicCompiler, anthropicHoldoutAuthor } from "./model.ts";
 import { discover } from "./sources.ts";
 import { repoRoot } from "./storage.ts";
@@ -49,6 +50,18 @@ async function main() {
     if (!ok) process.exitCode = 1;
     return;
   }
+  if (command === "repair" && city && proc && !source) {
+    const id = requestId.parse(`${city}/${proc}`);
+    const result = await repair(repoRoot, id, anthropicCompiler(), () => gate(repoRoot, id, false));
+    const score = (s?: { passed: number; total: number }) => s ? `${s.passed}/${s.total}` : "not scored / 未採点";
+    console.log(`Repair / 修復: ${result.status} · v${result.from_version} ${score(result.before)}` +
+      (result.to_version ? ` → v${result.to_version} ${score(result.after)}` : ""));
+    if (result.status === "app_layer") {
+      console.log("Compiled rules already give the expected decisions; the failures are in the app's chat, not the bundle. / ルールは期待どおり。失敗はアプリ側");
+    }
+    if (!result.green) process.exitCode = 1;
+    return;
+  }
   if (command === "journey" && city && !proc) {
     const ok = await runPublicJourney(repoRoot, city);
     if (!ok) process.exitCode = 1;
@@ -60,6 +73,7 @@ async function main() {
   npm run factory -- compile <city> <proc>
   npm run factory -- assemble <city>
   npm run factory -- gate <city> <proc> [--citations-only]
+  npm run factory -- repair <city> <proc>
   npm run factory -- journey <public-journey-name>`;
   if (command === "--help" || command === "help") console.log(usage);
   else throw new Error(usage);

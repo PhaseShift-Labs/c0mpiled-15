@@ -52,7 +52,15 @@ export function createRuntime(root = repoRoot, fontBytes?: Uint8Array) {
     try {
       return readdirSync(path, { withFileTypes: true })
         .filter((file) => file.isFile() && file.name !== "theme.json" && file.name.endsWith(".json"))
-        .map((file) => getRequestType(`${city}/${file.name.slice(0, -5)}`))
+        .flatMap((file) => {
+          // One malformed bundle must not take down every procedure in the city.
+          try {
+            return [getRequestType(`${city}/${file.name.slice(0, -5)}`)];
+          } catch (error) {
+            console.warn(`Skipping invalid bundle / 無効なバンドルを除外: ${city}/${file.name}`, error instanceof Error ? error.name : "");
+            return [];
+          }
+        })
         .sort((a, b) => a.id.localeCompare(b.id));
     } catch (error) {
       if (missingFile(error)) return [];

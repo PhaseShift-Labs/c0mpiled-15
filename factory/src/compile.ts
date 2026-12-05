@@ -9,7 +9,11 @@ import { missingFile, readJson, writeJson } from "./storage.ts";
 import { requestId, requestTypeSchema } from "./types.ts";
 import type { GateReport, RequestType } from "./types.ts";
 
-export async function compile(root: string, id: string, model: CompilerModel, onReject?: (message: string) => void) {
+/** What repair may tell the compiler: the previous bundle and aggregate failure categories, never test content. */
+export type RepairBrief = { previous: RequestType; failures: string };
+
+export async function compile(root: string, id: string, model: CompilerModel, onReject?: (message: string) => void,
+  repair?: RepairBrief) {
   requestId.parse(id);
   const sources = await cachedSources(root, id);
   const path = `bundles/${id}.json`;
@@ -59,9 +63,20 @@ ${JSON.stringify(z.toJSONSchema(requestTypeSchema))}
 
 Sources (JSON path-to-text map, line breaks represent source blocks):
 ${JSON.stringify(Object.fromEntries(sources))}`;
+  const repairNote = repair ? `
+
+REPAIR. The previous version below failed hidden acceptance tests. You only see aggregate failure categories
+(test class, failure reason, and whether the compiled rules alone produced the expected decision):
+${repair.failures}
+Make the smallest change to the previous version that the sources support and that plausibly addresses these
+categories: for example, a missing or overly broad rule, an intake field wrongly required, a document required in
+the wrong case, or a missing scope boundary. Keep unchanged ids, keys, labels and citations identical. Never add a
+requirement the sources don't state to satisfy a test. Return the full JSON object.
+Previous version:
+${JSON.stringify(repair.previous)}` : "";
   let feedback = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const reply = await model.generate(prompt + feedback);
+    const reply = await model.generate(prompt + repairNote + feedback);
     let result;
     try {
       const json = JSON.parse(reply);
