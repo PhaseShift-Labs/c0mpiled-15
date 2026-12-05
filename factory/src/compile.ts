@@ -21,7 +21,7 @@ export async function compile(root: string, id: string, model: CompilerModel, on
   }
   const version = previousVersion + 1;
   const date = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-  const formFields = new Map(await Promise.all([...sources.keys()].filter((path) => path.endsWith(".pdf"))
+  const formFields = new Map(await Promise.all([...sources.keys()].filter((path) => /\/form(?:-\d+)?\.pdf$/.test(path))
     .map(async (path) => [path, await fillableFields(root, path)] as const)));
   const prompt = `Compile the procedure ${id}, version ${version}, effective_from ${date}.
 Use the supplied source text only. If something is not supported, omit it; never invent a fee or requirement.

@@ -9,9 +9,10 @@ import { requestId, slug } from "./types.ts";
 
 async function main() {
   const [command, city, proc, source, ...extra] = process.argv.slice(2);
-  if (command === "discover" && city && proc && source && !extra.length) {
+  if (command === "discover" && city && proc && source && extra.length % 2 === 0 &&
+      extra.every((arg, index) => index % 2 === 1 || arg === "--reference")) {
     const id = requestId.parse(`${city}/${proc}`);
-    const { files, theme } = await discover(repoRoot, id, source);
+    const { files, theme } = await discover(repoRoot, id, source, fetch, extra.filter((_, index) => index % 2 === 1));
     console.log(`Cached / 保存済み: sources/${id}/ (${Object.keys(files).join(", ")})`);
     if (theme) console.log(`Theme / テーマ: bundles/${slug.parse(city)}/theme.json`);
     return;
@@ -40,7 +41,7 @@ async function main() {
     return;
   }
   const usage = `Usage / 使い方:
-  npm run factory -- discover <city> <proc> <official-https-url>
+  npm run factory -- discover <city> <proc> <official-https-url> [--reference <official-pdf-url>]...
   npm run factory -- author-holdouts <city> <proc>
   npm run factory -- compile <city> <proc>
   npm run factory -- assemble <city>

@@ -95,6 +95,28 @@ test("G1 normalizes width and whitespace, but fails dangling or weak citations",
   await assert.rejects(cachedSources(root, id), /hash mismatch/);
 });
 
+test("discovery distinguishes blank workbooks from citeable reference PDFs", async (t) => {
+  const root = scratch(t);
+  const id = "example/road-occupancy";
+  const site = "https://example.gov";
+  const reference = await PDFDocument.create();
+  reference.addPage().drawText("Published schedule");
+  const bytes = await reference.save();
+  const fetcher = (async (input: URL) => {
+    if (input.pathname === "/road") return new Response(`<main>Permit instructions
+      <a href="/permit.xlsx">道路占用許可申請書</a>
+      <a href="/signs.pdf">申請書の作成要領</a></main>`);
+    if (input.pathname === "/permit.xlsx") return new Response(Uint8Array.of(0x50, 0x4b, 0x03, 0x04));
+    if (input.pathname === "/signs.pdf") return new Response(new Uint8Array(bytes));
+    throw new Error("Unexpected source fetch");
+  }) as typeof fetch;
+  const { files } = await discover(root, id, `${site}/road`, fetcher, [`${site}/signs.pdf`]);
+  assert.deepEqual(Object.keys(files), ["page.html", "form.xlsx", "reference-1.pdf"]);
+  const sources = await cachedSources(root, id);
+  assert.equal(sources.has(`sources/${id}/form.xlsx`), false);
+  assert.match(sources.get(`sources/${id}/reference-1.pdf`)!, /Published schedule/);
+});
+
 test("compile retries a failed G1 and supplies the bundle to runtime, PDF and assembler", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-05T07:40:00Z") });
   const root = scratch(t);

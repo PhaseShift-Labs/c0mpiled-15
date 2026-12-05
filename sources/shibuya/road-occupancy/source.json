@@ -1,0 +1,27 @@
+{
+  "url": "https://www.city.shibuya.tokyo.jp/kankyo/doro-kasen/doro-shinsei/senyo.html",
+  "fetched_at": "2026-12-05T07:04:53.676Z",
+  "sha256": "8175ad609293a4d9e6cae02098e298216f97a2084d021ac5677ff6022680ae94",
+  "files": {
+    "page.html": {
+      "url": "https://www.city.shibuya.tokyo.jp/kankyo/doro-kasen/doro-shinsei/senyo.html",
+      "fetched_at": "2026-12-05T07:04:53.676Z",
+      "sha256": "8175ad609293a4d9e6cae02098e298216f97a2084d021ac5677ff6022680ae94"
+    },
+    "form.xlsx": {
+      "url": "https://files.city.shibuya.tokyo.jp/assets/12995aba8b194961be709ba879857f70/81c85b05130640b49f9169b1e54e1fda/assets_kankyo_000056518.xlsx",
+      "fetched_at": "2026-12-05T07:04:53.677Z",
+      "sha256": "b8bb154d3e1e3d8b6fc8ee3ab090e4ffcdf5ab6cdc8978db74a38656f3173587"
+    },
+    "reference-1.pdf": {
+      "url": "https://files.city.shibuya.tokyo.jp/assets/12995aba8b194961be709ba879857f70/88c3d4d6a03d4cc8800ceba90dfdb463/assets_kankyo_000055465.pdf",
+      "fetched_at": "2026-12-05T07:04:53.677Z",
+      "sha256": "97f6cd5c6b1c3d3c58e844a130a9c6d637dbbc4f46ed25a0456bc19174a28360"
+    },
+    "reference-2.pdf": {
+      "url": "https://files.city.shibuya.tokyo.jp/assets/12995aba8b194961be709ba879857f70/3652ed02570f455a89ed593159055af3/senyo-R8senyo.pdf",
+      "fetched_at": "2026-12-05T07:04:53.677Z",
+      "sha256": "c8e286da5ac8f5e2a9997fbfcf63d5e0353018580a80aab4e3b7955a48ac133a"
+    }
+  }
+}

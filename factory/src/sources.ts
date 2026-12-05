@@ -84,15 +84,15 @@ function namedForms(html: string, page: URL): URL[] {
   const main = $("main");
   const forms = new Map<string, URL>();
   (main.length ? main : $("body")).find("a[href]").each((_, a) => {
-    if (!/(?:申請書|請求書|届出書|\bapplication\b|\bform\b)/i.test($(a).text()) ||
-        /(?:記載例|記入例|\bsample\b|\bexample\b)/i.test($(a).text())) return;
+    if (!/(?:申請書|請求書|届出書|申立書|\bapplication\b|\bform\b)/i.test($(a).text()) ||
+        /(?:記載例|記入例|作成要領|記入要領|手続き等の流れ|参考様式|\bsample\b|\bexample\b|\binstructions\b)/i.test($(a).text())) return;
     let url: URL;
     try {
       url = officialUrl(new URL(a.attribs.href, page));
     } catch {
       return;
     }
-    if (!url.pathname.toLowerCase().endsWith(".pdf")) return;
+    if (!/\.(pdf|xlsx)$/i.test(url.pathname)) return;
     url.hash = "";
     forms.set(url.href, url);
   });
@@ -129,16 +129,26 @@ async function shibuyaTheme(root: string, fetcher: typeof fetch): Promise<CityTh
   return theme;
 }
 
-export async function discover(root: string, id: string, input: string, fetcher = fetch) {
+export async function discover(root: string, id: string, input: string, fetcher = fetch, referenceInputs: string[] = []) {
   requestId.parse(id);
+  const references = [...new Set(referenceInputs)].map(officialUrl);
+  if (references.length > 5 || references.some((url) => !url.pathname.toLowerCase().endsWith(".pdf"))) {
+    throw new Error("Use up to five official reference PDFs / 公式の参考 PDF は最大5件まで指定できます");
+  }
   const page = await download(officialUrl(input), fetcher);
   const html = safeSnapshot(page.bytes.toString("utf8"));
   if (!htmlText(html)) throw new Error("No page text / ページ本文がありません");
   const sourceDir = `sources/${id}`;
-  const assets = await Promise.all(namedForms(html, page.url).map(async (url, index) => {
+  const forms = namedForms(html, page.url).map((url, index) => ({
+    name: `${index ? `form-${index + 1}` : "form"}${posix.extname(url.pathname).toLowerCase()}`, url,
+  }));
+  const requested = [...forms, ...references.map((url, index) => ({ name: `reference-${index + 1}.pdf`, url }))];
+  const assets = await Promise.all(requested.map(async ({ name, url }) => {
     const asset = await download(url, fetcher);
-    if (asset.bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error(`Invalid PDF / 無効な PDF: ${url}`);
-    return { name: index ? `form-${index + 1}.pdf` : "form.pdf", ...asset };
+    const valid = name.endsWith(".pdf") ? asset.bytes.subarray(0, 5).toString() === "%PDF-"
+      : asset.bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+    if (!valid) throw new Error(`Invalid file format / 資料の形式が不正です: ${url}`);
+    return { name, ...asset };
   }));
   const pageMeta = metadata(html, page.url);
   const files: Record<string, SourceFile> = { "page.html": pageMeta };
@@ -156,13 +166,14 @@ export async function cachedSources(root: string, id: string): Promise<Map<strin
   const dir = `sources/${requestId.parse(id)}`;
   const manifest = manifestSchema.parse(readJson(root, `${dir}/source.json`));
   const entries = await Promise.all(Object.entries(manifest.files).map(async ([name, meta]) => {
-    if (posix.basename(name) !== name || !/^(?:page\.html|form(?:-\d+)?\.pdf)$/.test(name)) {
+    if (posix.basename(name) !== name || !/^(?:page\.html|form(?:-\d+)?\.(?:pdf|xlsx)|reference-\d+\.pdf)$/.test(name)) {
       throw new Error(`Invalid source filename / 無効な資料名: ${name}`);
     }
     const path = `${dir}/${name}`;
     const bytes = readFileSync(repoPath(root, path));
     if (sha256(bytes) !== meta.sha256) throw new Error(`Source hash mismatch / 資料のハッシュが不一致: ${path}`);
     if (name.endsWith(".html")) return [path, htmlText(bytes.toString("utf8"))] as const;
+    if (name.endsWith(".xlsx")) return undefined; // Cached blank artifact, not extracted evidence or fill support.
     const pdf = await getDocumentProxy(new Uint8Array(bytes));
     try {
       const { text } = await extractText(pdf, { mergePages: true });
@@ -171,6 +182,7 @@ export async function cachedSources(root: string, id: string): Promise<Map<strin
       await pdf.cleanup();
     }
   }));
-  if (!entries.some(([path]) => path === `${dir}/page.html`)) throw new Error("Missing cached page / ページ未取得");
-  return new Map(entries);
+  const sources = new Map(entries.filter((entry) => entry !== undefined));
+  if (!sources.has(`${dir}/page.html`)) throw new Error("Missing cached page / ページ未取得");
+  return sources;
 }

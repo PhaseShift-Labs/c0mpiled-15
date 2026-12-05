@@ -18,7 +18,7 @@ export function verifyCitations(bundle: RequestType, sources: ReadonlyMap<string
       verbatim++;
     }
   }
-  if (bundle.form && (!bundle.form.pdf.endsWith(".pdf") || !sources.has(bundle.form.pdf))) {
+  if (bundle.form && (!/\/form(?:-\d+)?\.pdf$/.test(bundle.form.pdf) || !sources.has(bundle.form.pdf))) {
     errors.push(`Form is not a cached PDF / 未取得の PDF: ${bundle.form.pdf}`);
   }
   return { checked: entries.length + missing.length, verbatim, errors };
