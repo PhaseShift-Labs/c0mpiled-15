@@ -441,3 +441,6 @@ header.top { background: var(--surface); border-bottom: 1px solid var(--hair-2);
   .layout .panel.right { position: fixed; top: var(--hh); right: 0; bottom: 0; width: min(360px, 92vw); margin: 0; z-index: 30;
     overflow: auto; border-radius: 16px 0 0 16px; }
 }
+/* Tabs: a solid track (no canvas dots through it) with room around each label. */
+.seg { background: var(--raise); gap: 2px; padding: 4px; }
+.seg button { height: 34px; padding: 0 18px; font-size: 13.5px; }

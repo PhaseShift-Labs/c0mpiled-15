@@ -491,7 +491,8 @@ function App() {
   const [view, setView] = useState("map");
   // The Details pane: open on wide screens; on narrower ones it opens when a card is selected.
   const wide = () => typeof window !== "undefined" && window.innerWidth >= 1440;
-  const [detailsOpen, setDetailsOpen] = useState(wide());
+  // Closed by default so the main area has room; selecting a card (or the header icon) opens it.
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [testsPick, setTestsPick] = useState(null);
   const [updates, setUpdates] = useState(null);
   const [intro, setIntro] = useState(null);
@@ -528,6 +529,13 @@ function App() {
     }
   }, [exploring?.running, exploring?.started]);
 
+  // A shareable link to a city's latest run: ?run=<city-slug> (used for demos and hand-offs).
+  const linkedCity = useMemo(() => new URLSearchParams(location.search).get("run"), []);
+  useEffect(() => {
+    if (!linkedCity || runDir) return;
+    const latest = state.runs.find((r) => r.city === linkedCity);
+    if (latest) setRunDir(latest.dir);
+  }, [linkedCity, state.runs, runDir]);
   const run = runDir ? state.runs.find((r) => r.dir === runDir)
     : follow ? state.runs.find((r) => r.city === follow.city && Date.parse(r.events[0]?.at ?? "") >= follow.since - 5_000)
     : undefined;
@@ -935,7 +943,7 @@ function App() {
           <p>${summary.end ? t.stepsDone(headline.done, headline.total) : `${t.running} ${t.stepsDone(headline.done, headline.total)}`}${summary.startedAt ? ` · ${summary.end?.at ? duration(Date.parse(summary.end.at) - summary.startedAt) : summary.end ? "" : duration(Date.now() - summary.startedAt)}` : ""}</p>
           <div className="progress" aria-hidden="true"><i style=${{ width: `${headline.total ? (headline.done / headline.total) * 100 : 0}%` }}></i></div>
           <div className="scores">${score(t.quotes, headline.quotes)}<button className="score-link" title=${t.tests} onClick=${() => openTests(headline.visibleTarget ?? summary.procedures[0])}>${score(t.visible, headline.visible)}</button><button className="score-link" title=${t.tests} onClick=${() => openTests(headline.visibleTarget ?? summary.procedures[0])}>${score(t.hidden, headline.hidden)}</button></div>
-          ${activity.length > 0 && html`<button className="latest" onClick=${() => setView("activity")} title=${t.viewActivity}>
+          ${view === "map" && activity.length > 0 && html`<button className="latest" onClick=${() => setView("activity")} title=${t.viewActivity}>
             ${!summary.end && html`<span className="dot started"></span>`}<span className="k">${t.latest}</span>
             <span className="txt">${titleFor(activity[0].id)} · ${activityLine(activity[0], lang)}</span></button>`}
         </div>
