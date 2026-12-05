@@ -17,9 +17,24 @@ export type BuildEvent = { at: string; id: string; stage: string; status: "start
 
 /**
  * One factory run for a city, as dataflow: for each official procedure page, discover; then author both test sets
- * (from the sources only) and compile the schema with G1 at the same time (testsFirst: one after the other). Then assemble the city's app and, when an app is running,
- * gate each procedure and attempt one repair. A procedure that fails a stage is reported and skipped, not hidden.
+ * (from the sources only) and compile the schema with G1 at the same time (testsFirst: one after the other). Then assemble
+ * the city's app; with gates, start or reuse it (only once a probe sees this city's name), gate procedures in parallel,
+ * then repair one at a time. A procedure that fails a stage is reported and skipped, not hidden.
  */
+/**
+ * Gate procedures in parallel (two at a time; each gate runs its cases three at a time), then repair one at a time.
+ * Repair recompiles and reassembles the shared city app, so no repair overlaps another repair or any gate.
+ */
+export async function gateThenRepair(ids: string[], steps: {
+  gate: (id: string) => Promise<unknown>; repair: (id: string) => Promise<unknown>; gateConcurrency?: number;
+}) {
+  const queue = [...ids];
+  await Promise.all(Array.from({ length: Math.min(steps.gateConcurrency ?? 2, queue.length) }, async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) await steps.gate(id);
+  }));
+  for (const id of ids) await steps.repair(id);
+}
+
 export async function build(root: string, city: string, procedures: { proc: string; url: string }[], deps: {
   compiler: () => CompilerModel; author: () => CompilerModel;
   translate?: (name: string, to: "en" | "ja") => Promise<string>; runGates: boolean; log?: (message: string) => void;
@@ -110,35 +125,34 @@ export async function build(root: string, city: string, procedures: { proc: stri
   const appUrl = deps.appUrl ?? process.env.FACTORY_APP_URL ?? "http://127.0.0.1:3000";
   // The gate reads FACTORY_APP_URL; point it at the same app this build starts or reuses.
   process.env.FACTORY_APP_URL = appUrl;
-  // The app exists as soon as it is assembled: say so (with its address) before the slower testing starts.
-  if (assembled) step(city, "app ready", true, appUrl);
   if (assembled && deps.runGates && compiled.length) {
     const appUp = await attempt(city, "start city app", async () => {
-      const { started } = await ensureCityApp(root, city, appUrl, { keep: true });
+      const { started } = await ensureCityApp(root, city, appUrl, { keep: true, runDir });
       return started ? `started at ${appUrl}` : `already running at ${appUrl}`;
     });
-    // Two procedures are tested at once (each runs its cases three at a time); repair follows its own gate.
-    const gateQueue = appUp ? [...compiled] : [];
-    await Promise.all(Array.from({ length: Math.min(2, gateQueue.length) }, async () => {
-      for (let id = gateQueue.shift(); id; id = gateQueue.shift()) {
-        await attempt(id, "gate (G1 + typecheck + hidden tests)", async () => {
-          const ok = await gate(root, id, false);
-          const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
-          return { ok: ok && !!g2 && !g2.failed.length,
-            detail: `${ok ? "pass" : "fail"}${g2 ? ` · hidden ${g2.passed}/${g2.total}` : " · not scored"}` };
-        });
+    // "app ready" (the console's live link) only after a probe confirmed this city's app is serving.
+    if (appUp) step(city, "app ready", true, appUrl);
+    await gateThenRepair(appUp ? [...compiled] : [], {
+      gate: (id) => attempt(id, "gate (G1 + typecheck + hidden tests)", async () => {
+        const ok = await gate(root, id, false);
         const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
-        if (g2?.failed.length && !attributableToRules(g2.failed)) {
+        return { ok: ok && !!g2 && !g2.failed.length,
+          detail: `${ok ? "pass" : "fail"}${g2 ? ` · hidden ${g2.passed}/${g2.total}` : " · not scored"}` };
+      }),
+      repair: async (id) => {
+        const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
+        if (!g2?.failed.length) return;
+        if (!attributableToRules(g2.failed)) {
           step(id, "repair", false, "not attributable to compiled rules; fix belongs in the app");
-        } else if (g2?.failed.length) {
-          await attempt(id, "repair", async () => {
-            const result = await repair(root, id, deps.compiler(), () => gate(root, id, false), log);
-            return { ok: result.green, detail: `${result.status}: ${result.before.passed}/${result.before.total}` +
-              (result.after ? ` → ${result.after.passed}/${result.after.total}` : "") + (result.green ? " (green)" : "") };
-          });
+          return;
         }
-      }
-    }));
+        await attempt(id, "repair", async () => {
+          const result = await repair(root, id, deps.compiler(), () => gate(root, id, false), log);
+          return { ok: result.green, detail: `${result.status}: ${result.before.passed}/${result.before.total}` +
+            (result.after ? ` → ${result.after.passed}/${result.after.total}` : "") + (result.green ? " (green)" : "") };
+        });
+      },
+    });
   }
   // Without gates nothing is scored; say so rather than ending green.
   if (!deps.runGates) for (const id of compiled) step(id, "gate", false, "not scored (--no-gate)");

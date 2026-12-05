@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { build } from "../src/build.ts";
-import { ensureCityApp } from "../src/city-app.ts";
+import { ensureCityApp, stopCityApp } from "../src/city-app.ts";
+import { gateThenRepair } from "../src/build.ts";
 import { compile } from "../src/compile.ts";
 import { authorTests } from "../src/holdout-author.ts";
 import type { CompilerModel } from "../src/model.ts";
@@ -78,18 +79,60 @@ test("compile and the test author use forced structured output when the model of
   assert.equal(calls, 3);
 });
 
-test("the city app launcher reuses an app that is already answering", async () => {
-  const server = createServer((_req, res) => res.end("ok"));
+test("the city app launcher reuses only an app that shows this city's name", async (t) => {
+  const dir = root(t);
+  writeJson(dir, "bundles/testville/theme.json", { city: { en: "Testville City", ja: "テスト市" } });
+  let page = "<title>Testville City</title>";
+  const server = createServer((_req, res) => res.end(page));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const addr = server.address();
     assert.ok(addr && typeof addr !== "string");
-    const app = await ensureCityApp(process.cwd(), "testville", `http://127.0.0.1:${addr.port}`);
-    assert.equal(app.started, false);
-    await assert.rejects(ensureCityApp(process.cwd(), "testville", "https://example.com:443"), /127\.0\.0\.1/);
+    const url = `http://127.0.0.1:${addr.port}`;
+    assert.equal((await ensureCityApp(dir, "testville", url)).started, false, "matching identity: reuse");
+    page = "<title>Another City</title>";
+    await assert.rejects(ensureCityApp(dir, "testville", url), /serving a different app/, "never reuse another app");
+    await assert.rejects(ensureCityApp(dir, "testville", "https://example.com:443"), /127\.0\.0\.1/);
+    await assert.rejects(ensureCityApp(dir, "nameless", url), /No discovered name/);
   } finally {
     server.close();
   }
+});
+
+test("stopCityApp stops only the dev server it recorded, never an unrelated process", async (t) => {
+  const dir = root(t);
+  const { spawn } = await import("node:child_process");
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  // A stand-in for the recorded dev server: same command shape, its own process group.
+  const ours = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "run dev", "--port 4999"], { detached: true, stdio: "ignore" });
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { detached: true, stdio: "ignore" });
+  t.after(() => { for (const p of [ours, other]) try { process.kill(-p.pid!, "SIGKILL"); } catch { /* gone */ } });
+  const record = (pid: number) => writeJson(dir, "runs/city-app-testville.json", { city: "testville", port: "4999", pid, command: "npm run dev -- --port 4999", started: "now" });
+  record(other.pid!);
+  assert.equal(stopCityApp(dir, "testville"), false, "a pid running something else is left alone");
+  assert.ok(alive(other.pid!));
+  record(ours.pid!);
+  assert.equal(stopCityApp(dir, "testville"), true);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(alive(ours.pid!), false);
+});
+
+test("gates run in parallel but repairs run one at a time, after every gate", async () => {
+  const log: string[] = [];
+  let repairing = 0;
+  let maxRepairing = 0;
+  let gatesDuringRepair = 0;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  await gateThenRepair(["a", "b", "c", "d"], {
+    gate: async (id) => { if (repairing) gatesDuringRepair++; log.push(`gate ${id}`); await wait(20); },
+    repair: async (id) => {
+      repairing++; maxRepairing = Math.max(maxRepairing, repairing);
+      log.push(`repair ${id}`); await wait(15); repairing--;
+    },
+  });
+  assert.equal(maxRepairing, 1);
+  assert.equal(gatesDuringRepair, 0);
+  assert.ok(log.findIndex((l) => l.startsWith("repair")) > log.findLastIndex((l) => l.startsWith("gate")));
 });
 
 test("build compiles procedures in parallel up to the concurrency limit", async (t) => {
