@@ -33,7 +33,9 @@ export async function runPublicJourney(root: string, name: string, site = localA
       const links = await answer.getByTestId("resident-chat-citation").getByRole("link")
         .evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href")));
       const allLinks = await answer.getByRole("link").evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
-      const hasChecklist = allLinks.some((href) => {
+      // The app shows the procedure checklist as an option card outside the chat bubble.
+      const optionCards = await page.locator("[data-testid=resident-procedure-option]").count();
+      const hasChecklist = optionCards > 0 || allLinks.some((href) => {
         const url = new URL(href);
         return url.origin === site.origin && url.pathname === `/${procedure}`;
       });

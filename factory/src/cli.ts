@@ -2,6 +2,7 @@ import { compile } from "./compile.ts";
 import { assemble } from "./assemble.ts";
 import { build } from "./build.ts";
 import { catalog } from "./catalog.ts";
+import { startConsole } from "./console.ts";
 import { gate } from "./gate.ts";
 import { authorHoldouts } from "./holdout-author.ts";
 import { runPublicJourney } from "./journey.ts";
@@ -53,6 +54,12 @@ async function main() {
     if (!ok) process.exitCode = 1;
     return;
   }
+  if (command === "console" && !city) {
+    const port = Number(process.env.FACTORY_CONSOLE_PORT || 3300);
+    startConsole(repoRoot, port);
+    console.log(`Factory console / ファクトリーコンソール: http://127.0.0.1:${port}/`);
+    return;
+  }
   if (command === "catalog" && city && proc && !source) {
     slug.parse(city);
     // JSON on stdout so the factory console can offer the list; proc holds the index URL here.
@@ -98,6 +105,7 @@ async function main() {
   npm run factory -- assemble <city>
   npm run factory -- gate <city> <proc> [--citations-only]
   npm run factory -- repair <city> <proc>
+  npm run factory -- console
   npm run factory -- catalog <city> <official-index-url>
   npm run factory -- build <city> <proc>=<official-url>... [--no-gate]
   npm run factory -- journey <public-journey-name>`;
