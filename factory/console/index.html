@@ -19,6 +19,9 @@
   "htm": "https://esm.sh/htm@3.1.1"
 } }
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Noto+Serif+JP:wght@500;600&display=swap">
 </head>
 <body>
 <div id="root"></div>
@@ -49,7 +52,15 @@ const T = {
     locateHint: "Reads official government sites only.",
     find: "Find official sources", finding: "Searching official sites…", site: "Official site", guide: "Procedure guide", pick: "Which procedures?", pickAll: "Select all", clear: "Clear", likely: (n) => `${n} likely procedure${n === 1 ? "" : "s"} selected`, otherPages: (n) => `Other pages on this guide (${n})`, noLikely: "This page lists advice and news rather than procedures. Try another guide above.", officialPage: "Official page", more: "Options",
     fast: "Fast build: faster model, open the app first, test after", testingBg: "Testing in the background…", buildingApp: "Building…",
-    gates: "Run tests (visible and hidden) on the built app", viewActivity: "Activity", viewTests: "Tests",
+    gates: "Run tests (visible and hidden) on the built app", viewActivity: "Activity", viewTests: "Tests", viewPublish: "Publish", subtitle: "Set up CityAgent for your city",
+    steps: ["Your city", "Procedures", "Build & test", "Publish"], history: (n) => `History (${n})`,
+    liveAt: "Your app is live at", notBuilt: "The app appears here once the first procedure is built.",
+    testSummary: "Test results", visibleOf: (a, b) => `Visible tests: ${a} of ${b} passed`, hiddenOf: (a, b) => `Hidden validation: ${a} of ${b} passed`,
+    gateRed: "The overall gate is not yet green.", gateGreen: "Every hidden test passed.", notTested: "Not tested yet.", seeTests: "See the tests",
+    maintain: "Maintain", checkUpdates: "Check the official site for updates", checking: "Checking…", unchanged: "unchanged", changed: "changed", gone: "no longer available",
+    added: "Added", removed: "Removed", clarifyTitle: "Add a clarification or official link",
+    clarifyHow: "Select a procedure on the map, then use “Add a source or clarification” in Details. The factory rebuilds just that procedure.",
+    toMap: "Open the map", reports: "Resident reports", noReports: "No reports from the app yet.",
     details: "Details", hideDetails: "Hide details", latest: "Latest",
     start: (n) => `Build ${n} procedure${n === 1 ? "" : "s"}`, building: "Building…", runs: "Factory runs", earlier: (n) => `Earlier runs (${n})`, apps: "City apps", open: "Open the app",
     emptyTitle: "Start with a city", empty: "Enter a city, then pick the procedures to build. Each step appears here as the factory works. Earlier runs are under Factory runs.",
@@ -93,7 +104,15 @@ const T = {
     locateHint: "公式の行政サイトだけを読み取ります。",
     find: "公式資料を探す", finding: "公式サイトを検索中…", site: "公式サイト", guide: "手続きの案内ページ", pick: "どの手続きをつくりますか？", pickAll: "すべて選択", clear: "クリア", likely: (n) => `手続きと思われる${n}件を選択済み`, otherPages: (n) => `この案内ページのその他のリンク（${n}件）`, noLikely: "このページは手続きではなく案内やお知らせの一覧です。上で別の案内ページを選んでください。", officialPage: "公式ページ", more: "オプション",
     fast: "高速ビルド：速いモデルでまずアプリを公開し、テストは後で実行", testingBg: "バックグラウンドで検証中…", buildingApp: "作成中…",
-    gates: "テストを実行（公開・非公開）", viewActivity: "アクティビティ", viewTests: "テスト",
+    gates: "テストを実行（公開・非公開）", viewActivity: "アクティビティ", viewTests: "テスト", viewPublish: "公開", subtitle: "自治体の CityAgent をセットアップ",
+    steps: ["自治体", "手続き", "構築とテスト", "公開"], history: (n) => `履歴（${n}件）`,
+    liveAt: "アプリの公開先:", notBuilt: "最初の手続きができるとここにアプリが表示されます。",
+    testSummary: "テスト結果", visibleOf: (a, b) => `公開テスト: ${b}件中${a}件合格`, hiddenOf: (a, b) => `非公開の検証テスト: ${b}件中${a}件合格`,
+    gateRed: "全体の検証はまだ合格していません。", gateGreen: "非公開テストはすべて合格しました。", notTested: "まだテストしていません。", seeTests: "テストを見る",
+    maintain: "保守", checkUpdates: "公式サイトの更新を確認", checking: "確認中…", unchanged: "変更なし", changed: "変更あり", gone: "取得できません",
+    added: "追加", removed: "削除", clarifyTitle: "補足や公式リンクを追加",
+    clarifyHow: "マップで手続きを選び、詳細の「出典・補足を追加」から追加してください。その手続きだけを再構築します。",
+    toMap: "マップを開く", reports: "住民からの報告", noReports: "アプリからの報告はまだありません。",
     details: "詳細", hideDetails: "詳細を隠す", latest: "最新",
     start: (n) => `${n}件の手続きをつくる`, building: "作成中…", runs: "実行履歴", earlier: (n) => `過去の実行（${n}件）`, apps: "自治体アプリ", open: "アプリを開く",
     emptyTitle: "自治体から始める", empty: "自治体名を入れて、つくる手続きを選んでください。ファクトリーの各工程がここに表示されます。過去の実行は「実行履歴」から開けます。",
@@ -472,6 +491,9 @@ function App() {
   const wide = () => typeof window !== "undefined" && window.innerWidth >= 1440;
   const [detailsOpen, setDetailsOpen] = useState(wide());
   const [testsPick, setTestsPick] = useState(null);
+  const [updates, setUpdates] = useState(null);
+  const [intro, setIntro] = useState(null);
+  const [issues, setIssues] = useState(null);
   const actRef = useRef(null);
   const [serving, setServing] = useState(false);
   const [frameKey, setFrameKey] = useState(0);
@@ -748,10 +770,84 @@ function App() {
     }
   }
   const score = (label, v) => html`<div className=${`score ${v?.any ? "" : "none"}`}><b>${v?.any ? `${v.a}/${v.b}` : t.notScored}</b><span>${label}</span></div>`;
+  // Step 1's welcome card: a photo and overview of the chosen city (Wikipedia, credited), never evidence.
+  useEffect(() => {
+    setIntro(null);
+    if (!city) return;
+    let stop = false;
+    fetch(`/api/city-intro?city=${encodeURIComponent(city)}&lang=${lang}`).then((r) => r.ok ? r.json() : null).then((b) => { if (!stop) setIntro(b); }).catch(() => {});
+    return () => { stop = true; };
+  }, [city, lang]);
+  const welcome = () => intro && html`<section className=${`welcome ${intro.image ? "" : "no-img"}`}>
+    ${intro.image && html`<img className="welcome-img" src=${intro.image.url} alt="" referrerpolicy="no-referrer"
+      onLoad=${(e) => e.currentTarget.classList.add("in")} onError=${(e) => e.currentTarget.closest(".welcome")?.classList.add("no-img")} />`}
+    <div className="welcome-body">
+      <h1 className="display">${intro.title}</h1>
+      <p>${intro.extract.split(/(?<=[.。])\s*/).slice(0, 3).join(" ")}</p>
+      ${exploring && html`<p className="welcome-explore">${exploring.running && html`<span className="dot started"></span>`}${exploring.running ? t.exploring(exploring.visited, exploring.found) : t.explored(exploring.visited, exploring.found)}</p>`}
+      <a className="credit" href=${intro.page} target="_blank" rel="noopener">${lang === "ja" ? "写真・文: Wikipedia（CC BY-SA）" : "Photo & text: Wikipedia (CC BY-SA)"}</a>
+    </div></section>`;
+  // Step 4, Publish: where the app lives, an honest test summary (never a pass that didn't happen), and upkeep.
+  useEffect(() => {
+    if (view !== "publish" || !summary?.city) return;
+    fetch(`/api/issues?city=${encodeURIComponent(summary.city)}`).then((r) => r.json()).then((b) => setIssues(b.groups ?? [])).catch(() => setIssues([]));
+  }, [view, summary?.city]);
+  async function checkUpdates() {
+    setUpdates({ running: true });
+    const r = await fetch("/api/updates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ city: summary.city }) });
+    const b = await r.json().catch(() => ({}));
+    setUpdates(r.ok ? b : { error: b.error ?? "error" });
+  }
+  const publishView = () => {
+    const v = headline?.visible, h = headline?.hidden;
+    return html`<div className="publish">
+      <section className="pub-card">
+        ${headline?.assembled && cityInfo?.app
+          ? html`<p>${t.liveAt} <a href=${cityInfo.app} target="_blank" rel="noopener"><b>${cityInfo.app}</b> <${Icon} name="ext" /></a></p>`
+          : html`<p className="hint">${t.notBuilt}</p>`}
+      </section>
+      <section className="pub-card"><h3>${t.testSummary}</h3>
+        ${v?.any || h?.any ? html`<ul className="pub-list">
+          ${v?.any && html`<li>${t.visibleOf(v.a, v.b)} · <button className="btn link" onClick=${() => openTests(headline.visibleTarget ?? summary.procedures[0])}>${t.seeTests}</button></li>`}
+          ${h?.any && html`<li>${t.hiddenOf(h.a, h.b)} — <b>${h.a < h.b ? t.gateRed : t.gateGreen}</b></li>`}
+        </ul>` : html`<p className="hint">${t.notTested}</p>`}
+      </section>
+      <section className="pub-card"><h3>${t.maintain}</h3>
+        <div className="row"><button className="btn secondary" disabled=${updates?.running} onClick=${checkUpdates}>${updates?.running ? t.checking : t.checkUpdates}</button></div>
+        ${updates?.error && html`<p className="err">${updates.error}</p>`}
+        ${updates?.results && html`<ul className="pub-list">${updates.results.map((r) => html`<li key=${r.id}><b>${titleFor(r.id)}</b>
+          ${r.error ? html` · <span className="err">${r.error}</span>` : r.files.map((f) => html`<div key=${f.name} className="upd">
+            <span className=${`pill ${f.status === "unchanged" ? "passed" : f.status === "changed" ? "started" : "failed"}`}>${t[f.status]}</span> <span className="hint">${f.name}</span>
+            ${f.textDiff && (f.textDiff.added.length || f.textDiff.removed.length) && html`<div className="diff">
+              ${f.textDiff.added.slice(0, 5).map((l, i) => html`<div key=${"a" + i} className="add">+ ${l}</div>`)}
+              ${f.textDiff.removed.slice(0, 5).map((l, i) => html`<div key=${"r" + i} className="rem">− ${l}</div>`)}</div>`}</div>`)}</li>`)}</ul>`}
+        <h4>${t.clarifyTitle}</h4><p className="hint">${t.clarifyHow}</p>
+        <div className="row"><button className="btn soft" onClick=${() => setView("map")}>${t.toMap}</button></div>
+        <h4>${t.reports}</h4>
+        ${!issues?.length ? html`<p className="hint">${t.noReports}</p>` : html`<ul className="pub-list">${issues.map((g) => html`<li key=${g.procedure}><b>${titleFor(g.procedure)}</b> · ${g.count}
+          <ul>${g.issues.slice(0, 5).map((i, k) => html`<li key=${k}>${i.note} <span className="hint">→ factory ${i.action.command}</span></li>`)}</ul></li>`)}</ul>`}
+      </section>
+    </div>`;
+  };
+  // The 4-step setup: city → procedures → build & test → publish; each shows done/current and is clickable.
+  const cityRuns = state.runs.filter((r) => !city || r.city === city);
+  const otherRuns = state.runs.filter((r) => city && r.city !== city);
+  const stepState = [
+    located || summary ? "done" : "current",
+    run ? "done" : located ? "current" : "todo",
+    summary ? (summary.end ? "done" : "current") : "todo",
+    headline?.assembled ? (summary?.end ? "current" : "done") : "todo",
+  ];
+  const goStep = (i) => {
+    if (i === 0) document.getElementById("cityName")?.focus();
+    else if (i === 1) document.querySelector(".picklist, .explore-status")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    else if (i === 2) setView("map");
+    else setView("publish");
+  };
 
   return html`
   <header className="top">
-    <div className="brand"><span className="mark"><${Icon} name="factory" /></span>${t.title}</div>
+    <div className="brand"><span className="mark"><${Icon} name="factory" /></span>${t.title}<span className="sub">${t.subtitle}</span></div>
     ${summary && html`<nav className="crumbs" aria-label="breadcrumb">
       <span className="sep">/</span>
       <button className=${!focus && !schemaId ? "cur" : ""} onClick=${() => { setFocus(null); setSelected(null); setSchemaId(null); }}>${cityLabel} · ${t.all}</button>
@@ -764,6 +860,8 @@ function App() {
   </header>
   <div className=${`layout ${detailsOpen ? "" : "no-details"}`}>
   <aside className="panel left glass">
+    <ol className="stepper">${t.steps.map((label, i) => html`<li key=${i} className=${stepState[i]}>
+      <button onClick=${() => goStep(i)}><span className="n">${stepState[i] === "done" ? "✓" : i + 1}</span><span>${label}</span></button></li>`)}</ol>
     <h2>${t.build}</h2>
     ${t.lead && html`<p className="lead">${t.lead}</p>`}
     <label className="field"><span>${t.cityName}</span><input id="cityName" type="text" value=${cityName} placeholder=${t.cityHint}
@@ -817,8 +915,11 @@ function App() {
       <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${fast} onChange=${() => setFast(!fast)} /><span>${t.fast}</span></label>
       <label className="pick" style=${{ marginTop: 8 }}><input type="checkbox" checked=${gates} onChange=${() => setGates(!gates)} /><span>${t.gates}</span></label>
     </details>
-    ${state.runs.length > 0 && html`<details className="earlier"><summary>${t.earlier(state.runs.length)}</summary>
-    <div className="runs">${state.runs.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); }}>
+    ${otherRuns.length > 0 && html`<details className="earlier history"><summary>${t.history(otherRuns.length)}</summary>
+    <div className="runs">${otherRuns.slice(0, 10).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); }}>
+      <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? cityTitle(r.city)}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
+    ${cityRuns.length > 0 && html`<details className="earlier" open=${!!city}><summary>${t.earlier(cityRuns.length)}</summary>
+    <div className="runs">${cityRuns.slice(0, 6).map((r) => html`<button key=${r.dir} className=${`run ${run?.dir === r.dir ? "active" : ""}`} onClick=${() => { setRunDir(r.dir); setFollow(null); setFocus(null); setSelected(null); setSchemaId(null); }}>
       <span className=${`dot ${runStatus(r)}`}></span><span>${state.cities.find((c) => c.city === r.city)?.name?.[lang] ?? cityTitle(r.city)}</span><span className="when">${fmt(r.events[0]?.at)}</span></button>`)}</div></details>`}
   </aside>
   <main id="stage">
@@ -836,10 +937,10 @@ function App() {
         </div>
         <div className="ctx-actions">
           <div className="seg" role="tablist" aria-label=${t.viewMap}>
-            ${[["map", t.viewMap], ["live", t.viewLive], ["activity", `${t.viewActivity} (${activity.length})`], ["tests", t.viewTests]].map(([k, label]) =>
+            ${[["map", t.viewMap], ["live", t.viewLive], ["activity", `${t.viewActivity} (${activity.length})`], ["tests", t.viewTests], ["publish", t.viewPublish]].map(([k, label]) =>
               html`<button key=${k} role="tab" aria-selected=${view === k} className=${view === k ? "cur" : ""} onClick=${() => setView(k)}>${label}</button>`)}
           </div>
-          ${headline.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
+          ${headline?.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
           <button className="btn soft" aria-pressed=${detailsOpen} onClick=${() => setDetailsOpen(!detailsOpen)}>${detailsOpen ? t.hideDetails : t.details}</button>
         </div>
       </div>
@@ -864,7 +965,7 @@ function App() {
             <span className="who">${titleFor(e.id)}</span>
             <span className="what">${activityLine(e, lang)}</span></li>`; })
           : html`<li className="act"><span className="what">${t.noActivity}</span></li>`}</ol>
-      </div>` : view === "tests" ? html`<div className="flow tests-tab">
+      </div>` : view === "publish" ? html`<div className="flow publish-tab">${publishView()}</div>` : view === "tests" ? html`<div className="flow tests-tab">
         <${TestsView} id=${testsPick ?? summary.procedures[0]} lang=${lang} procedures=${summary.procedures.map((id) => ({ id, title: titleFor(id) }))} onPick=${setTestsPick} />
       </div>` : html`<div className="flow" ref=${flowBox}>
         <${ReactFlow} key=${layoutKey} nodes=${graph.nodes} edges=${graph.edges} nodeTypes=${nodeTypes} onInit=${(inst) => { flow.current = inst; }}
@@ -875,7 +976,7 @@ function App() {
           <${Controls} showInteractive=${false} position="bottom-right" />
         </${ReactFlow}>
       </div>`}
-      </div>` : html`<div className="empty"><div><b>${t.emptyTitle}</b>${t.empty}</div></div>`}
+      ` : intro ? html`<div className="welcome-wrap">${welcome()}</div>` : html`<div className="empty"><div><b>${t.emptyTitle}</b>${t.empty}</div></div>`}
   </main>
   ${detailsOpen && html`<aside className="panel right glass inspect">
     <div className="row between" style=${{ margin: 0 }}><h2 style=${{ margin: 0 }}>${t.detail}</h2>

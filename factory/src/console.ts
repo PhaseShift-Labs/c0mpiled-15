@@ -7,6 +7,9 @@ import { assemble } from "./assemble.ts";
 import { catalog } from "./catalog.ts";
 import { ensureCityApp } from "./city-app.ts";
 import { explore, type ExploreEvent } from "./explore.ts";
+import { cityIssues } from "./issues.ts";
+import { cityIntro } from "./intro.ts";
+import { cachedProcedures, checkForUpdates } from "./maintain.ts";
 import { triageProcedures } from "./triage.ts";
 import { anthropicCompiler } from "./model.ts";
 import { locateCity } from "./locate.ts";
@@ -173,6 +176,7 @@ export function startConsole(root: string, port = 3300) {
   const triage = <T extends { title: string; url: string }>(entries: T[]) =>
     triageProcedures(entries, process.env.ANTHROPIC_API_KEY ? anthropicCompiler() : undefined);
   const isBuilding = (city: string) => !!activeBuild(root, city);
+  const checking = new Set<string>();
   // Site explorations in progress or done (one per city), streamed to the page through /api/state.
   type Exploration = { city: string; home: string; goal?: string; running: boolean; visited: number; found: number;
     events: (ExploreEvent & { at: string })[]; procedures?: unknown[]; error?: string; started: string };
@@ -300,6 +304,36 @@ export function startConsole(root: string, port = 3300) {
         const id = requestId.parse(url.searchParams.get("id"));
         const runtime = createRuntime(root);
         return send(res, 200, { bundle: runtime.getRequestType(id), report: runtime.latestReport(id) });
+      }
+      if (req.method === "GET" && url.pathname === "/api/city-intro") {
+        // A welcome card (Wikipedia summary and photo), never evidence: nothing here is cited or compiled.
+        const intro = await cityIntro(root, slug.parse(url.searchParams.get("city")), url.searchParams.get("lang") === "ja" ? "ja" : "en").catch(() => undefined);
+        return intro ? send(res, 200, intro) : send(res, 404, { error: "no intro" });
+      }
+      if (req.method === "GET" && url.pathname === "/api/issues") {
+        // Resident and staff reports sent from the city app (read-only here), each with the factory step that answers it.
+        return send(res, 200, { groups: cityIssues(root, slug.parse(url.searchParams.get("city"))) });
+      }
+      if (req.method === "POST" && url.pathname === "/api/updates") {
+        // Maintenance: re-fetch the official pages behind each built procedure and report what changed (nothing is
+        // overwritten; changed snapshots are staged as candidates for a rebuild).
+        const body = await readBody(req) as { city?: unknown };
+        const city = slug.parse(body?.city);
+        if (checking.has(city)) return send(res, 409, { error: `Already checking ${city} / 確認中です` });
+        checking.add(city);
+        try {
+          const ids = cachedProcedures(root, city).slice(0, 30);
+          const results: { id: string; files: Awaited<ReturnType<typeof checkForUpdates>>; error?: string }[] = [];
+          for (let i = 0; i < ids.length; i += 4) {
+            results.push(...await Promise.all(ids.slice(i, i + 4).map(async (id) => {
+              try { return { id, files: await checkForUpdates(root, id) }; }
+              catch (error) { return { id, files: [], error: error instanceof Error ? error.message.split("\n")[0].slice(0, 200) : "error" }; }
+            })));
+          }
+          return send(res, 200, { checked: new Date().toISOString(), results });
+        } finally {
+          checking.delete(city);
+        }
       }
       if (req.method === "GET" && url.pathname === "/api/tests") {
         // The VISIBLE test set only (tests/<city>/<proc>.jsonl, public by design, with its evidence quotes) plus the
