@@ -7,8 +7,9 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xyflow/react@12.3.6/dist/style.css">
 <link rel="stylesheet" href="/console/console.css">
 <script>
-  // Theme before first paint (dark by default, like Floorplan).
-  try { const t = localStorage.getItem("factory-theme"); if (t === "light") document.documentElement.dataset.theme = "light"; } catch {}
+  // Theme before first paint: light by default, like the resident app; dark when chosen.
+  document.documentElement.dataset.theme = "light";
+  try { if (localStorage.getItem("factory-theme") === "dark") delete document.documentElement.dataset.theme; } catch {}
 </script>
 <script type="importmap">
 { "imports": {
@@ -145,6 +146,7 @@ const T = {
 
 // Simple line icons (24×24 strokes) for each kind of card.
 const ICONS = {
+  panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
   discover: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   author: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
   compile: '<path d="M8 3H6a2 2 0 0 0-2 2v4l-2 3 2 3v4a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v4l2 3-2 3v4a2 2 0 0 1-2 2h-2"/>',
@@ -855,8 +857,10 @@ function App() {
       ${schemaId && html`<span className="sep">/</span><button className="cur">${t.stages.compile[0]}</button>`}
     </nav>`}
     <span className="spacer"></span>
-    <button className="btn icon" aria-label=${t.theme} title=${t.theme} onClick=${() => setTheme(theme === "dark" ? "light" : "dark")}><${Icon} name=${theme === "dark" ? "sun" : "moon"} /></button>
-    <button className="btn soft" onClick=${() => setLang(lang === "en" ? "ja" : "en")}>${lang === "en" ? "日本語" : "English"}</button>
+    <button className="btn outline" onClick=${() => setLang(lang === "en" ? "ja" : "en")}>${lang === "en" ? "日本語" : "English"}</button>
+    <button className="btn outline icon" aria-label=${t.theme} title=${t.theme} onClick=${() => setTheme(theme === "dark" ? "light" : "dark")}><${Icon} name=${theme === "dark" ? "sun" : "moon"} /></button>
+    <button className="btn outline icon" aria-label=${detailsOpen ? t.hideDetails : t.details} title=${detailsOpen ? t.hideDetails : t.details}
+      aria-pressed=${detailsOpen} aria-controls="details-pane" onClick=${() => setDetailsOpen(!detailsOpen)}><${Icon} name="panel" /></button>
   </header>
   <div className=${`layout ${detailsOpen ? "" : "no-details"}`}>
   <aside className="panel left glass">
@@ -941,7 +945,6 @@ function App() {
               html`<button key=${k} role="tab" aria-selected=${view === k} className=${view === k ? "cur" : ""} onClick=${() => setView(k)}>${label}</button>`)}
           </div>
           ${headline?.assembled && cityInfo?.app && html`<a className="btn primary big" href=${cityInfo.app} target="_blank" rel="noopener">${t.open} <${Icon} name="ext" /></a>`}
-          <button className="btn soft" aria-pressed=${detailsOpen} onClick=${() => setDetailsOpen(!detailsOpen)}>${detailsOpen ? t.hideDetails : t.details}</button>
         </div>
       </div>
       ${view === "live" ? html`<div className="flow live">
@@ -978,7 +981,7 @@ function App() {
       </div>`}
       ` : intro ? html`<div className="welcome-wrap">${welcome()}</div>` : html`<div className="empty"><div><b>${t.emptyTitle}</b>${t.empty}</div></div>`}
   </main>
-  ${detailsOpen && html`<aside className="panel right glass inspect">
+  <aside id="details-pane" className=${`panel right glass inspect ${detailsOpen ? "open" : "closed"}`} aria-hidden=${!detailsOpen} inert=${!detailsOpen}>
     <div className="row between" style=${{ margin: 0 }}><h2 style=${{ margin: 0 }}>${t.detail}</h2>
       <button className="btn icon" aria-label=${t.hideDetails} title=${t.hideDetails} onClick=${() => setDetailsOpen(false)}>×</button></div>
     ${sel ? html`<div>
@@ -1017,7 +1020,7 @@ function App() {
         ${editMsg && html`<p className="hint" role="status">${editMsg}</p>`}
       </div>` : html`<p className="hint" style=${{ marginTop: 0 }}>${t.select}</p>`}
     ${summary && state.logs?.[summary.city]?.length > 0 && html`<details className="more"><summary>${t.log}</summary><pre className="log">${state.logs[summary.city].join("\n")}</pre></details>`}
-  </aside>`}
+  </aside>
   </div>`;
 }
 

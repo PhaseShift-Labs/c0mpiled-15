@@ -427,3 +427,17 @@ ul.fixes li + li { margin-top: 4px; }
 /* Test cards: long app answers wrap inside their bubble instead of running off the right edge. */
 .tcase .row { display: flex; min-width: 0; }
 .tcase .bubble { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+
+/* ---------- Header and Details pane (Yuki): white header, outlined controls like the resident app, the Details
+   pane slides in and out from the header icon; on desktop the main area resizes with it, on phones it overlays. */
+header.top { background: var(--surface); border-bottom: 1px solid var(--hair-2); }
+.btn.outline { border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.btn.outline:hover { background: var(--surface-hover); box-shadow: inset 0 0 0 1px rgba(var(--ink), .3); }
+.btn.outline[aria-pressed="true"] { background: rgba(var(--ink), .07); }
+.panel.right { transition: transform .32s var(--ease), opacity .24s var(--ease); }
+.panel.right.closed { transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none; }
+@media (min-width: 1101px) { #stage { transition: right .32s var(--ease); } }
+@media (max-width: 1100px) {
+  .layout .panel.right { position: fixed; top: var(--hh); right: 0; bottom: 0; width: min(360px, 92vw); margin: 0; z-index: 30;
+    overflow: auto; border-radius: 16px 0 0 16px; }
+}
