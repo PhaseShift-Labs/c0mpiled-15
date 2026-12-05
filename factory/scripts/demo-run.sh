@@ -48,8 +48,10 @@ case "${1:-}" in
     for pair in "shibuya:$SHIBUYA_PORT" "boston:$BOSTON_PORT"; do
       city="${pair%%:*}"; port="${pair##*:}"
       if [ ! -f "app/generated/$city/city.json" ]; then echo "skip $city: build it in the console first"; continue; fi
-      run_with_key NODE_OPTIONS="--env-file=$KEY_ENV_FILE" FACTORY_CITY="$city" \
-        npm --prefix app run dev -- --port "$port" > "app-$city.log" 2>&1 &
+      # Next.js re-exports node flags via NODE_OPTIONS, where --env-file is not allowed; with-key.mjs loads the file
+      # into the child's environment instead (never printed or written).
+      (cd app && KEY_ENV_FILE="$KEY_ENV_FILE" FACTORY_CITY="$city" \
+        node ../factory/scripts/with-key.mjs npm run dev -- --port "$port") > "app-$city.log" 2>&1 &
       pids+=($!)
       echo "$city app: http://127.0.0.1:${port}/ (log: $DEMO_ROOT/app-$city.log)"
     done
