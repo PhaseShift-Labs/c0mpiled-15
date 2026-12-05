@@ -6,9 +6,10 @@ import { catalog } from "./catalog.ts";
 import { createRuntime } from "./runtime.ts";
 import { officialUrl } from "./sources.ts";
 import { repoPath } from "./storage.ts";
-import { slug } from "./types.ts";
+import { requestId, slug } from "./types.ts";
 
 const page = fileURLToPath(new URL("../console/index.html", import.meta.url));
+const assets = fileURLToPath(new URL("../console/", import.meta.url));
 const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const defaultApps: Record<string, string> = {
   boston: "http://127.0.0.1:3201", shibuya: "http://127.0.0.1:3202", shinjuku: "http://127.0.0.1:3203",
@@ -101,6 +102,19 @@ export function startConsole(root: string, port = 3300) {
       if (req.method === "GET" && url.pathname === "/") {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         return res.end(readFileSync(page));
+      }
+      const asset = url.pathname.match(/^\/console\/([a-z0-9-]+\.js)$/);
+      if (req.method === "GET" && asset) {
+        const file = `${assets}${asset[1]}`;
+        if (!existsSync(file)) return send(res, 404, { error: "not found" });
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        return res.end(readFileSync(file));
+      }
+      if (req.method === "GET" && url.pathname === "/api/bundle") {
+        // Compiled specs are public outputs (official facts with quotes); hidden tests are never served.
+        const id = requestId.parse(url.searchParams.get("id"));
+        const runtime = createRuntime(root);
+        return send(res, 200, { bundle: runtime.getRequestType(id), report: runtime.latestReport(id) });
       }
       if (req.method === "GET" && url.pathname === "/api/state") {
         return send(res, 200, { cities: cities(), runs: runs(),
