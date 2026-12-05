@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { load } from "cheerio";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -187,35 +187,85 @@ export async function discoverTheme(root: string, city: string, page: URL, fetch
     ja: named.match(cjkName)?.[0] ?? (primary_lang === "ja" ? text.match(cjkName)?.[0] : undefined),
     en: [...latin].sort((a, b) => b[1] - a[1])[0]?.[0],
   };
-  const name_source = { en: official.en ? "official" : "translated", ja: official.ja ? "official" : "translated" } as const;
-  if (!official.en && !official.ja) throw new Error(`City name not found on ${home.url.href} / 自治体名が見つかりません`);
-  if ((!official.en || !official.ja) && !translate) {
-    throw new Error("City name exists in one language only; a translator model is required / 片方の言語の自治体名しかないため翻訳モデルが必要です");
-  }
-  const names = {
-    en: official.en ?? await translate!(official.ja!, "en"),
-    ja: official.ja ?? await translate!(official.en!, "ja"),
+  // Nothing here may block the city's app: a missing name, translation or emblem degrades to a labelled fallback
+  // that a person can correct in the console (setCityIdentity).
+  const title = $("title").text().split(/[|｜\-–—:：]/)[0]?.trim();
+  type Source = "official" | "translated" | "fallback";
+  const name_source: { en: Source; ja: Source } = { en: official.en ? "official" : "fallback", ja: official.ja ? "official" : "fallback" };
+  const base = official.en ?? official.ja ?? (title || city);
+  const translated = async (name: string, to: "en" | "ja") => {
+    if (!translate) return undefined;
+    try { return await translate(name, to); } catch { return undefined; }
   };
+  const en = official.en ?? (official.ja ? await translated(official.ja, "en") : undefined);
+  const ja = official.ja ?? (official.en ? await translated(official.en, "ja") : undefined);
+  if (!official.en && en) name_source.en = "translated";
+  if (!official.ja && ja) name_source.ja = "translated";
+  const names = { en: en ?? base, ja: ja ?? base };
   // A white logo is meant for a dark banner; prefer one that shows on a light header.
   const logoSrc = (logos.filter((_, el) => !/white|negative|reverse/i.test(el.attribs.src ?? "")).first().attr("src"))
     ?? logos.first().attr("src");
-  if (!logoSrc) throw new Error(`City emblem not found on ${home.url.href} / 自治体のロゴが見つかりません`);
-  const logoUrl = new URL(logoSrc, home.url);
-  const logo = await download(logoUrl, fetcher);
-  const ext = (posix.extname(logo.url.pathname).toLowerCase().match(/^\.(svg|png|jpe?g|gif|webp)$/) ?? [".png"])[0];
+  let logo: { bytes: Buffer; url: URL } | undefined;
+  try { if (logoSrc) logo = await download(new URL(logoSrc, home.url), fetcher); } catch { logo = undefined; }
+  const ext = logo ? (posix.extname(logo.url.pathname).toLowerCase().match(/^\.(svg|png|jpe?g|gif|webp)$/) ?? [".png"])[0] : "";
   const sheets = $('link[rel="stylesheet"][href]').map((_, el) => el.attribs.href).get()
     .map((href) => new URL(href, home.url)).filter((url) => url.origin === home.url.origin).slice(0, 4);
   const css = (await Promise.all(sheets.map((url) => download(url, fetcher).then((r) => r.bytes.toString("utf8"), () => ""))))
     .join("\n") + $("style").text() + ($('meta[name="theme-color"]').attr("content") ?? "").repeat(20);
   const [primary = "#1a1a1a", accent = primary] = brandColors(css);
   const theme = cityThemeSchema.parse({
-    city: names, name_source, primary_lang, logo: `sources/${city}/logo${ext}`,
-    colors: { primary, accent }, site: home.url.href, cite: { logo: home.url.href },
+    city: names, name_source, primary_lang, ...(logo ? { logo: `sources/${city}/logo${ext}`, cite: { logo: home.url.href } } : {}),
+    colors: { primary, accent }, site: home.url.href,
   });
-  // An emblem is displayed as an image, never executed; drop scripts from SVGs anyway.
-  const bytes = ext === ".svg" ? Buffer.from(logo.bytes.toString("utf8").replace(/<script[\s\S]*?<\/script>/gi, "")) : logo.bytes;
-  writeFile(root, theme.logo, bytes);
+  if (logo && theme.logo) {
+    // An emblem is displayed as an image, never executed; drop scripts from SVGs anyway.
+    const bytes = ext === ".svg" ? Buffer.from(logo.bytes.toString("utf8").replace(/<script[\s\S]*?<\/script>/gi, "")) : logo.bytes;
+    writeFile(root, theme.logo, bytes);
+  }
   writeJson(root, `bundles/${city}/theme.json`, theme);
+  return theme;
+}
+
+/**
+ * A person sets the city's display identity in the console when discovery couldn't (no emblem, no translation).
+ * Names are recorded as operator-provided; an emblem must come from an official (government-domain) URL.
+ */
+export async function setCityIdentity(root: string, city: string, input: { en?: string; ja?: string; logoUrl?: string },
+  fetcher: typeof fetch = fetch): Promise<CityTheme> {
+  const path = `bundles/${city}/theme.json`;
+  const clean = (v?: string) => v?.normalize("NFC").trim().slice(0, 60) || undefined;
+  let current: CityTheme | undefined;
+  try { current = cityThemeSchema.parse(readJson(root, path)); } catch { current = undefined; }
+  let site = current?.site;
+  if (!site) {
+    // A city with no theme yet: its official site is the origin of any cached procedure page.
+    for (const dir of readdirSync(repoPath(root, `sources/${city}`), { withFileTypes: true })) {
+      try { site = new URL("/", officialUrl(manifestSchema.parse(readJson(root, `sources/${city}/${dir.name}/source.json`)).url)).href; break; } catch { /* next */ }
+    }
+  }
+  if (!site) throw new Error(`No official site cached for ${city} / ${city} の公式サイトが未取得です`);
+  const en = clean(input.en) ?? current?.city.en;
+  const ja = clean(input.ja) ?? current?.city.ja;
+  if (!en || !ja) throw new Error("Give the city name in English and Japanese / 英語と日本語の自治体名を入力してください");
+  let logo = current?.logo;
+  let cite = current?.cite;
+  if (input.logoUrl) {
+    const fetched = await download(officialUrl(input.logoUrl), fetcher);
+    const ext = (posix.extname(fetched.url.pathname).toLowerCase().match(/^\.(svg|png|jpe?g|gif|webp)$/) ?? [".png"])[0];
+    logo = `sources/${city}/logo${ext}`;
+    cite = { logo: fetched.url.href };
+    writeFile(root, logo, ext === ".svg" ? Buffer.from(fetched.bytes.toString("utf8").replace(/<script[\s\S]*?<\/script>/gi, "")) : fetched.bytes);
+  }
+  const theme = cityThemeSchema.parse({
+    city: { en, ja }, name_source: {
+      en: clean(input.en) ? "operator" : current?.name_source?.en ?? "fallback",
+      ja: clean(input.ja) ? "operator" : current?.name_source?.ja ?? "fallback",
+    },
+    primary_lang: current?.primary_lang ?? (/\.jp$/.test(new URL(site).hostname) ? "ja" : "en"),
+    ...(logo ? { logo } : {}), ...(cite ? { cite } : {}),
+    colors: current?.colors ?? { primary: "#1a1a1a", accent: "#1a1a1a" }, site,
+  });
+  writeJson(root, path, theme);
   return theme;
 }
 

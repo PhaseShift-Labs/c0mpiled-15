@@ -129,14 +129,18 @@ export const gateReportSchema = z.object({
   published: z.boolean(),
 });
 
+const nameSource = z.enum(["official", "translated", "fallback", "operator"]);
+
 export const cityThemeSchema = z.object({
-  city: localized, logo: text,
+  // logo is optional: a city whose site has no findable emblem still gets its app, without one.
+  city: localized, logo: text.optional(),
   colors: z.object({ primary: z.string().regex(/^#[\da-f]{6}$/i), accent: z.string().regex(/^#[\da-f]{6}$/i) }),
-  site: z.url(), cite: z.object({ logo: z.url() }),
+  site: z.url(), cite: z.object({ logo: z.url() }).optional(),
   // Optional for themes discovered before generic discovery existed.
   primary_lang: z.enum(["en", "ja"]).optional(),
-  // "official": the name appears on the city's own site; "translated": a labelled model translation.
-  name_source: z.object({ en: z.enum(["official", "translated"]), ja: z.enum(["official", "translated"]) }).optional(),
+  // official: on the city's own site; translated: a model translation; fallback: the other language's name or the
+  // page title, because nothing better was found; operator: set by a person in the factory console.
+  name_source: z.object({ en: nameSource, ja: nameSource }).optional(),
 });
 
 export type RequestType = z.infer<typeof requestTypeSchema>;

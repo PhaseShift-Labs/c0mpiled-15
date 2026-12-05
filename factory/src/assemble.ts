@@ -58,7 +58,7 @@ ${registry.join("\n")}
     throw new Error(`Theme lacks discovered city identity / 自治体の識別情報がありません: re-run discover for ${city}`);
   }
   let logo: string | null = null;
-  if (existsSync(repoPath(root, theme.logo))) {
+  if (theme.logo && existsSync(repoPath(root, theme.logo))) {
     logo = `/generated/${city}/logo${posix.extname(theme.logo)}`;
     writeFile(root, `app/public${logo}`, readFileSync(repoPath(root, theme.logo)));
   }

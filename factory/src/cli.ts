@@ -18,9 +18,11 @@ import { requestId, slug } from "./types.ts";
 
 // Only called when the city's site names it in one language; the result is labelled "translated".
 async function translate(name: string, to: "en" | "ja") {
-  const reply = JSON.parse(await anthropicCompiler().generate(
-    `Give the official ${to === "ja" ? "Japanese" : "English"} name of the municipality "${name}" as {"name": "..."}.`));
-  if (typeof reply?.name !== "string" || !reply.name.trim() || reply.name.length > 40) throw new Error("Invalid city name translation");
+  const text = await anthropicCompiler().generate(
+    `Give the official ${to === "ja" ? "Japanese" : "English"} name of the municipality "${name}". Reply only {"name": "..."}.`);
+  // Tolerate prose or code fences around the JSON object.
+  const reply = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? "{}");
+  if (typeof reply?.name !== "string" || !reply.name.trim() || reply.name.length > 60) throw new Error("Invalid city name translation");
   return reply.name.trim();
 }
 
