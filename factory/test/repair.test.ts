@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -49,34 +49,35 @@ function setup(t: { after: (fn: () => void) => void }) {
   return root;
 }
 
-const failed = (rules_check: "matched" | "not_run"): GateReport["g2_holdouts"] => ({
+const failed = (rules_check: "matched" | "not_run" | "mismatched"): GateReport["g2_holdouts"] => ({
   total: 4, passed: 2, failed: [
     { id: "hidden-1", class: "should_reject", reason: "Unexpected resident outcome", rules_check },
     { id: "hidden-2", class: "valid", reason: "Unexpected resident outcome", rules_check },
   ],
 });
 
-test("repair refuses unscored versions and leaves app-layer failures to the app", async (t) => {
+test("repair refuses unscored versions and won't recompile without evidence against the rules", async (t) => {
   const root = setup(t);
   const model = { generate: async () => { throw new Error("must not compile"); } };
   await assert.rejects(repair(root, id, model, async () => {}, () => {}), /no hidden-test score/);
-  saveGateReport(root, bundle(1, false), { checked: 2, verbatim: 2 }, failed("matched"));
-  const result = await repair(root, id, model, async () => {}, () => {});
-  assert.equal(result.status, "app_layer");
-  assert.equal(result.green, false);
+  for (const check of ["matched", "not_run"] as const) {
+    saveGateReport(root, bundle(1, false), { checked: 2, verbatim: 2 }, failed(check));
+    const result = await repair(root, id, model, async () => {}, () => {});
+    assert.deepEqual([result.status, result.green], ["not_attributable", false]);
+  }
 });
 
 test("repair sends only aggregate categories, keeps a non-regressing patch and rolls back a regression", async (t) => {
   const root = setup(t);
-  saveGateReport(root, bundle(1, false), { checked: 2, verbatim: 2 }, failed("not_run"));
+  saveGateReport(root, bundle(1, false), { checked: 2, verbatim: 2 }, failed("mismatched"));
   let prompt = "";
   const model = { generate: async (p: string) => { prompt = p; return JSON.stringify(bundle(2, true)); } };
-  const score = (passed: number) => async () => {
+  const score = (passed: number, total = 4) => async () => {
     const current = createRuntime(root).getRequestType(id);
-    saveGateReport(root, current, { checked: 2, verbatim: 2 }, { total: 4, passed, failed: passed < 4
+    saveGateReport(root, current, { checked: 2, verbatim: 2 }, { total, passed, failed: passed < total
       ? [{ id: "hidden-9", class: "valid", reason: "Unexpected resident outcome", rules_check: "not_run" }] : [] });
   };
-  assert.doesNotMatch(prompt + failureSummary(failed("not_run")!.failed), /hidden-/);
+  assert.doesNotMatch(failureSummary(failed("mismatched")!.failed), /hidden-/);
   const kept = await repair(root, id, model, score(4), () => {});
   assert.match(prompt, /REPAIR/);
   assert.doesNotMatch(prompt, /hidden-/, "repair must never see hidden test ids");
@@ -84,10 +85,38 @@ test("repair sends only aggregate categories, keeps a non-regressing patch and r
   assert.equal(createRuntime(root).getRequestType(id).version, 2);
 
   // A patch that scores lower is rolled back, and the city app is reassembled from the previous version.
-  writeJson(root, `bundles/${id}.json`, bundle(1, false));
-  saveGateReport(root, bundle(1, false), { checked: 2, verbatim: 2 }, failed("not_run"));
+  const reset = () => {
+    writeJson(root, `bundles/${id}.json`, bundle(1, false));
+    saveGateReport(root, bundle(1, false), { checked: 2, verbatim: 2 }, failed("mismatched"));
+  };
+  const live = () => {
+    const runtime = createRuntime(root);
+    const report = runtime.latestReport(id)!;
+    return [runtime.getRequestType(id).version, report.version, report.g2_holdouts?.passed];
+  };
+  reset();
   const rejected = await repair(root, id, model, score(1), () => {});
   assert.deepEqual([rejected.status, rejected.green], ["rejected", false]);
+  // The live bundle, its generated page and its latest report all go back to v1 at 2/4.
+  assert.deepEqual(live(), [1, 1, 2]);
+  assert.match(readFileSync(join(root, "app/generated/testville/pages/permit-copy.tsx"), "utf8"), /"version": 1/);
+  assert.ok(readdirSync(join(root, "runs")).some((dir) => dir.endsWith("-repair") &&
+    existsSync(join(root, "runs", dir, "rejected-bundle.json"))));
+});
+
+test("repair restores the live version when the suite size changes or the gate throws", async (t) => {
+  const root = setup(t);
+  const model = { generate: async () => JSON.stringify(bundle(2, true)) };
+  saveGateReport(root, bundle(1, false), { checked: 2, verbatim: 2 }, failed("mismatched"));
+  const resized = await repair(root, id, model, async () => {
+    saveGateReport(root, createRuntime(root).getRequestType(id), { checked: 2, verbatim: 2 }, { total: 6, passed: 6, failed: [] });
+  }, () => {});
+  assert.deepEqual([resized.status, resized.green, resized.after?.total], ["not_comparable", false, 6]);
   assert.equal(createRuntime(root).getRequestType(id).version, 1);
+  assert.equal(createRuntime(root).latestReport(id)?.version, 1);
+
+  await assert.rejects(repair(root, id, model, async () => { throw new Error("browser crashed"); }, () => {}), /browser crashed/);
+  const runtime = createRuntime(root);
+  assert.deepEqual([runtime.getRequestType(id).version, runtime.latestReport(id)?.version], [1, 1]);
   assert.match(readFileSync(join(root, "app/generated/testville/pages/permit-copy.tsx"), "utf8"), /"version": 1/);
 });

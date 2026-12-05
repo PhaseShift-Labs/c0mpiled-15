@@ -1,0 +1,82 @@
+import { existsSync } from "node:fs";
+import { assemble } from "./assemble.ts";
+import { compile } from "./compile.ts";
+import { gate } from "./gate.ts";
+import { authorHoldouts } from "./holdout-author.ts";
+import type { CompilerModel } from "./model.ts";
+import { attributableToRules, repair } from "./repair.ts";
+import { createRuntime } from "./runtime.ts";
+import { discover } from "./sources.ts";
+import { repoPath, writeJson } from "./storage.ts";
+import { requestId, slug } from "./types.ts";
+
+export type BuildStep = { id: string; stage: string; ok: boolean; detail: string };
+
+/**
+ * One factory run for a city: for each official procedure page, discover → author private tests (before compiling,
+ * so the compiler can't shape them) → compile with G1. Then assemble the city's app and, when an app is running,
+ * gate each procedure and attempt one repair. A procedure that fails a stage is reported and skipped, not hidden.
+ */
+export async function build(root: string, city: string, procedures: { proc: string; url: string }[], deps: {
+  compiler: () => CompilerModel; author: () => CompilerModel;
+  translate?: (name: string, to: "en" | "ja") => Promise<string>; runGates: boolean; log?: (message: string) => void;
+  fetcher?: typeof fetch;
+}): Promise<BuildStep[]> {
+  slug.parse(city);
+  const log = deps.log ?? console.log;
+  const steps: BuildStep[] = [];
+  const step = (id: string, stage: string, ok: boolean, detail: string) => {
+    steps.push({ id, stage, ok, detail });
+    log(`${ok ? "✓" : "✗"} ${id} · ${stage}: ${detail}`);
+    return ok;
+  };
+  const attempt = async (id: string, stage: string, run: () => Promise<string>) => {
+    try {
+      return step(id, stage, true, await run());
+    } catch (error) {
+      return step(id, stage, false, error instanceof Error ? error.message.split("\n")[0] : String(error));
+    }
+  };
+  const compiled: string[] = [];
+  for (const { proc, url } of procedures) {
+    const id = requestId.parse(`${city}/${proc}`);
+    if (!await attempt(id, "discover", async () => {
+      const { files, theme, themeError } = await discover(root, id, url, deps.fetcher ?? fetch, [], deps.translate);
+      return `${Object.keys(files).length} source file(s); city identity: ${theme ? `${theme.city.en} / ${theme.city.ja}` : themeError}`;
+    })) continue;
+    // The suite is frozen once written; never regenerate it.
+    if (existsSync(repoPath(root, `holdouts/${id}.jsonl`))) step(id, "author private tests", true, "existing frozen suite kept");
+    else await attempt(id, "author private tests", async () => `${await authorHoldouts(root, id, deps.author())} cases frozen`);
+    if (await attempt(id, "compile + G1", async () => {
+      const { checked, verbatim } = await compile(root, id, deps.compiler(), (message) => log(`  ${message.split("\n")[0]}`));
+      return `${verbatim}/${checked} citations verbatim`;
+    })) compiled.push(id);
+  }
+  const assembled = createRuntime(root).listRequestTypes(city).length > 0 &&
+    await attempt(city, "assemble city app", async () => {
+      const { pages, city: manifest } = assemble(root, city);
+      return `${pages} page(s), ${manifest}`;
+    });
+  if (assembled && deps.runGates) {
+    for (const id of compiled) {
+      await attempt(id, "gate (G1 + typecheck + hidden tests)", async () => {
+        const ok = await gate(root, id, false);
+        const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
+        return `${ok ? "pass" : "fail"}${g2 ? ` · hidden ${g2.passed}/${g2.total}` : " · not scored"}`;
+      });
+      const g2 = createRuntime(root).latestReport(id)?.g2_holdouts;
+      if (g2?.failed.length && !attributableToRules(g2.failed)) {
+        step(id, "repair", false, "not attributable to compiled rules; fix belongs in the app");
+      } else if (g2?.failed.length) {
+        await attempt(id, "repair", async () => {
+          const result = await repair(root, id, deps.compiler(), () => gate(root, id, false), log);
+          return `${result.status}: ${result.before.passed}/${result.before.total}` +
+            (result.after ? ` → ${result.after.passed}/${result.after.total}` : "") + (result.green ? " (green)" : "");
+        });
+      }
+    }
+  }
+  const at = new Date().toISOString();
+  writeJson(root, `runs/${at.replaceAll(":", "-")}-build-${city}/build.json`, { run: at, city, steps });
+  return steps;
+}

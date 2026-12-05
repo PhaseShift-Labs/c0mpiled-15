@@ -6,6 +6,7 @@ import test from "node:test";
 import { PDFDocument } from "pdf-lib";
 import { extractText, getDocumentProxy } from "unpdf";
 import { assemble } from "../src/assemble.ts";
+import { build } from "../src/build.ts";
 import { compile } from "../src/compile.ts";
 import { fillPdf, fillableFields } from "../src/forms.ts";
 import { verifyCitations } from "../src/g1.ts";
@@ -49,7 +50,7 @@ function scratch(t: { after: (fn: () => void) => void }): string {
   return root;
 }
 
-async function mockDiscovery(root: string) {
+async function mockFetcher() {
   const doc = await PDFDocument.create();
   const page = doc.addPage();
   doc.getForm().createTextField("氏名").addToPage(page);
@@ -72,7 +73,11 @@ async function mockDiscovery(root: string) {
       default: throw new Error(`Unplanned fetch ${input.href}`);
     }
   }) as typeof fetch;
-  return discover(root, id, url, mock);
+  return mock;
+}
+
+async function mockDiscovery(root: string) {
+  return discover(root, id, url, await mockFetcher());
 }
 
 test("G1 normalizes width and whitespace, but fails dangling or weak citations", async (t) => {
@@ -343,4 +348,35 @@ test("both official child allowance PDFs accept CJK claimant prefill", {
     assert.match(text, /山田花子/);
     assert.match(text, /一丁目一番地/);
   }
+});
+
+test("one build command runs discover, blind authoring before compile, G1 and assembly for a city", async (t) => {
+  const root = scratch(t);
+  writeFile(root, "app/COMPONENTS.md", "Fixture app contract");
+  const order: string[] = [];
+  const evidence = { source: pagePath, quote: "住民票の写し 1通300円" };
+  const scenarios = Array.from({ length: 8 }, (_, index) => ({
+    lang: index % 2 ? "ja" : "en", class: index < 6 ? "valid" : "out_of_scope",
+    input: index < 6 ? `Fee question ${index}?` : `Passport question ${index}?`,
+    expect: { outcome: index < 6 ? "valid" : "out_of_scope", must_mention: index < 6 ? ["300"] : [], must_cite: index < 6 },
+    evidence: index < 6 ? [evidence] : [],
+  }));
+  const steps = await build(root, "shibuya", [{ proc: "juminhyo-copy", url }], {
+    fetcher: await mockFetcher(), runGates: false, log: () => {},
+    author: () => ({ generate: async (prompt: string) => {
+      order.push("author");
+      assert.equal(existsSync(join(root, `bundles/${id}.json`)), false, "tests are authored before any bundle exists");
+      assert.match(prompt, /住民票の写し 1通300円/);
+      return JSON.stringify({ scenarios });
+    } }),
+    compiler: () => ({ generate: async () => { order.push("compile"); return JSON.stringify(pattern); } }),
+  });
+  const failed = steps.filter((step) => !step.ok).map((step) => `${step.stage}: ${step.detail}`);
+  // The author may reject a too-thin fixture suite; that must surface as a failed step, never stop compiling.
+  assert.deepEqual(order.filter((s) => s === "compile").length, 1);
+  assert.equal(order[0], "author");
+  assert.ok(steps.some((step) => step.stage === "compile + G1" && step.ok), failed.join("; "));
+  assert.ok(steps.some((step) => step.stage === "assemble city app" && step.ok), failed.join("; "));
+  assert.ok(existsSync(join(root, "app/generated/shibuya/city.json")));
+  assert.ok(readdirSync(join(root, "runs")).some((dir) => dir.endsWith("-build-shibuya")));
 });

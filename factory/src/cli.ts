@@ -1,5 +1,6 @@
 import { compile } from "./compile.ts";
 import { assemble } from "./assemble.ts";
+import { build } from "./build.ts";
 import { gate } from "./gate.ts";
 import { authorHoldouts } from "./holdout-author.ts";
 import { runPublicJourney } from "./journey.ts";
@@ -9,18 +10,19 @@ import { discover } from "./sources.ts";
 import { repoRoot } from "./storage.ts";
 import { requestId, slug } from "./types.ts";
 
+// Only called when the city's site names it in one language; the result is labelled "translated".
+async function translate(name: string, to: "en" | "ja") {
+  const reply = JSON.parse(await anthropicCompiler().generate(
+    `Give the official ${to === "ja" ? "Japanese" : "English"} name of the municipality "${name}" as {"name": "..."}.`));
+  if (typeof reply?.name !== "string" || !reply.name.trim() || reply.name.length > 40) throw new Error("Invalid city name translation");
+  return reply.name.trim();
+}
+
 async function main() {
   const [command, city, proc, source, ...extra] = process.argv.slice(2);
   if (command === "discover" && city && proc && source && extra.length % 2 === 0 &&
       extra.every((arg, index) => index % 2 === 1 || arg === "--reference")) {
     const id = requestId.parse(`${city}/${proc}`);
-    // Only called when the city's site names it in one language; the result is labelled "translated".
-    const translate = async (name: string, to: "en" | "ja") => {
-      const reply = JSON.parse(await anthropicCompiler().generate(
-        `Give the official ${to === "ja" ? "Japanese" : "English"} name of the municipality "${name}" as {"name": "..."}.`));
-      if (typeof reply?.name !== "string" || !reply.name.trim() || reply.name.length > 40) throw new Error("Invalid city name translation");
-      return reply.name.trim();
-    };
     const { files, theme, themeError } = await discover(repoRoot, id, source, fetch, extra.filter((_, index) => index % 2 === 1), translate);
     console.log(`Cached / 保存済み: sources/${id}/ (${Object.keys(files).join(", ")})`);
     if (theme) console.log(`Theme / テーマ: bundles/${slug.parse(city)}/theme.json (${theme.city.en} / ${theme.city.ja})`);
@@ -50,14 +52,29 @@ async function main() {
     if (!ok) process.exitCode = 1;
     return;
   }
+  if (command === "build" && city && proc) {
+    const args = process.argv.slice(4);
+    const runGates = !args.includes("--no-gate");
+    const procedures = args.filter((arg) => arg !== "--no-gate").map((arg) => {
+      const at = arg.indexOf("=");
+      if (at < 1) throw new Error(`Expected <proc>=<official-url> / <proc>=<公式URL> の形式で指定してください: ${arg}`);
+      return { proc: arg.slice(0, at), url: arg.slice(at + 1) };
+    });
+    const steps = await build(repoRoot, city, procedures,
+      { compiler: anthropicCompiler, author: anthropicHoldoutAuthor, translate, runGates });
+    const failed = steps.filter((s) => !s.ok).length;
+    console.log(`Build / ビルド: ${steps.length - failed}/${steps.length} steps passed / ステップ成功`);
+    if (failed) process.exitCode = 1;
+    return;
+  }
   if (command === "repair" && city && proc && !source) {
     const id = requestId.parse(`${city}/${proc}`);
     const result = await repair(repoRoot, id, anthropicCompiler(), () => gate(repoRoot, id, false));
     const score = (s?: { passed: number; total: number }) => s ? `${s.passed}/${s.total}` : "not scored / 未採点";
     console.log(`Repair / 修復: ${result.status} · v${result.from_version} ${score(result.before)}` +
       (result.to_version ? ` → v${result.to_version} ${score(result.after)}` : ""));
-    if (result.status === "app_layer") {
-      console.log("Compiled rules already give the expected decisions; the failures are in the app's chat, not the bundle. / ルールは期待どおり。失敗はアプリ側");
+    if (result.status === "not_attributable") {
+      console.log("No failure shows the compiled rules giving a wrong decision; not recompiled. / ルール起因の失敗がないため再コンパイルしません");
     }
     if (!result.green) process.exitCode = 1;
     return;
@@ -74,6 +91,7 @@ async function main() {
   npm run factory -- assemble <city>
   npm run factory -- gate <city> <proc> [--citations-only]
   npm run factory -- repair <city> <proc>
+  npm run factory -- build <city> <proc>=<official-url>... [--no-gate]
   npm run factory -- journey <public-journey-name>`;
   if (command === "--help" || command === "help") console.log(usage);
   else throw new Error(usage);
