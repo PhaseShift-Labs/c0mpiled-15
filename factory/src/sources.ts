@@ -6,13 +6,16 @@ import { z } from "zod";
 import { cityThemeSchema, requestId, type CityTheme } from "./types.ts";
 import { readJson, repoPath, sha256, writeFile, writeJson } from "./storage.ts";
 
-const fileSchema = z.object({ url: z.url(), fetched_at: z.iso.datetime(), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
-const manifestSchema = fileSchema.extend({ files: z.record(z.string(), fileSchema) });
+// provided_by marks evidence a city staff member supplied (a clarification or an uploaded document), as opposed to
+// a page the factory fetched from the official site. Both are hashed and citable; the app labels them differently.
+export const fileSchema = z.object({ url: z.url(), fetched_at: z.iso.datetime(), sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  provided_by: z.literal("city-staff").optional() });
+export const manifestSchema = fileSchema.extend({ files: z.record(z.string(), fileSchema) });
 type SourceFile = z.infer<typeof fileSchema>;
 
 // Scripts aren't evidence. Municipal pages can embed API configuration in script tags.
 // Preserve the HTML markup for inspection, but never save those scripts to the worktree.
-function safeSnapshot(html: string): string {
+export function safeSnapshot(html: string): string {
   const $ = load(html);
   $("script, iframe, object, embed, base").remove();
   $("*").each((_, el) => {
@@ -51,7 +54,7 @@ export function officialUrl(input: string | URL): URL {
   return url;
 }
 
-async function download(input: URL, fetcher: typeof fetch): Promise<{ bytes: Buffer; url: URL }> {
+export async function download(input: URL, fetcher: typeof fetch): Promise<{ bytes: Buffer; url: URL }> {
   let url = officialUrl(input);
   for (let redirects = 0; redirects < 5; redirects++) {
     const response = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
@@ -236,7 +239,8 @@ export async function cachedSources(root: string, id: string): Promise<Map<strin
   const dir = `sources/${requestId.parse(id)}`;
   const manifest = manifestSchema.parse(readJson(root, `${dir}/source.json`));
   const entries = await Promise.all(Object.entries(manifest.files).map(async ([name, meta]) => {
-    if (posix.basename(name) !== name || !/^(?:page\.html|form(?:-\d+)?\.(?:pdf|xlsx)|reference-\d+\.pdf)$/.test(name)) {
+    if (posix.basename(name) !== name ||
+        !/^(?:page\.html|form(?:-\d+)?\.(?:pdf|xlsx)|reference-\d+\.(?:pdf|html)|staff-\d+\.(?:pdf|txt))$/.test(name)) {
       throw new Error(`Invalid source filename / 無効な資料名: ${name}`);
     }
     const path = `${dir}/${name}`;
@@ -244,6 +248,7 @@ export async function cachedSources(root: string, id: string): Promise<Map<strin
     if (sha256(bytes) !== meta.sha256) throw new Error(`Source hash mismatch / 資料のハッシュが不一致: ${path}`);
     if (name.endsWith(".html")) return [path, htmlText(bytes.toString("utf8"))] as const;
     if (name.endsWith(".xlsx")) return undefined; // Cached blank artifact, not extracted evidence or fill support.
+    if (name.endsWith(".txt")) return [path, bytes.toString("utf8").normalize("NFC")] as const;
     const pdf = await getDocumentProxy(new Uint8Array(bytes));
     try {
       const { text } = await extractText(pdf, { mergePages: true });

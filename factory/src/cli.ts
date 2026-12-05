@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { compile } from "./compile.ts";
+import { amendSources } from "./amend.ts";
 import { assemble } from "./assemble.ts";
 import { build } from "./build.ts";
 import { catalog } from "./catalog.ts";
@@ -54,6 +56,17 @@ async function main() {
     if (!ok) process.exitCode = 1;
     return;
   }
+  if (command === "amend" && city && proc && source && extra.length === 1) {
+    const id = requestId.parse(`${city}/${proc}`);
+    const value = extra[0];
+    const input = source === "--url" ? { kind: "url" as const, url: value }
+      : source === "--note" ? { kind: "note" as const, text: value }
+      : source === "--pdf" ? { kind: "pdf" as const, bytes: readFileSync(value) } : undefined;
+    if (!input) throw new Error("Use --url <official-url>, --note <text> or --pdf <file>");
+    const { file, provided_by } = await amendSources(repoRoot, id, input);
+    console.log(`Added ${provided_by} evidence / 資料を追加: ${file}. Rebuild with: build ${city} ${proc}=<its url> (or compile ${city} ${proc})`);
+    return;
+  }
   if (command === "console" && !city) {
     const port = Number(process.env.FACTORY_CONSOLE_PORT || 3300);
     startConsole(repoRoot, port);
@@ -105,6 +118,7 @@ async function main() {
   npm run factory -- assemble <city>
   npm run factory -- gate <city> <proc> [--citations-only]
   npm run factory -- repair <city> <proc>
+  npm run factory -- amend <city> <proc> (--url <official-url> | --note <text> | --pdf <file>)
   npm run factory -- console
   npm run factory -- catalog <city> <official-index-url>
   npm run factory -- build <city> <proc>=<official-url>... [--no-gate]

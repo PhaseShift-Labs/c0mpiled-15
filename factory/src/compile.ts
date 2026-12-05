@@ -29,6 +29,9 @@ export async function compile(root: string, id: string, model: CompilerModel, on
     .map(async (path) => [path, await fillableFields(root, path)] as const)));
   const prompt = `Compile the procedure ${id}, version ${version}, effective_from ${date}.
 Use the supplied source text only. If something is not supported, omit it; never invent a fee or requirement.
+Source paths ending in staff-N.txt or staff-N.pdf were provided by city staff to clarify or update the official pages:
+use and cite them where they settle a detail, quoting them verbatim; where they conflict with an official page, follow the
+staff source and also cite it, since staff provide it to correct outdated text.
 For each channel, fee_jpy is a fixed application fee in Japanese yen only when explicit. Use null if unstated,
 variable, or denominated in another currency, and zero only when explicitly free. Do not exchange currencies.
 Put verified fee conditions and amounts in their original currency in cited rule explanations. Never put a benefit
