@@ -48,7 +48,12 @@ export const gateReportSchema = z.object({
   g1_citations: z.object({ checked: z.number().int().nonnegative(), verbatim: z.number().int().nonnegative() }),
   g2_holdouts: z.object({
     total: z.number().int().nonnegative(), passed: z.number().int().nonnegative(),
-    failed: z.array(z.object({ id: text, class: scenarioClass, reason: text })),
+    failed: z.array(z.object({
+      id: text, class: scenarioClass, reason: text,
+      // Whether the compiled rules alone gave the expected outcome for the case's facts.
+      // Separates a wrong compiled rule from a chat that fails to apply a correct one.
+      rules_check: z.enum(["matched", "mismatched", "not_run"]).optional(),
+    })),
   }).optional(),
   g3_audit: z.object({ model: text, blocking: z.number().int().nonnegative(), advisory: z.number().int().nonnegative() }).optional(),
   published: z.boolean(),

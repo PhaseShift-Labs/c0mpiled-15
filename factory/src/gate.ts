@@ -65,15 +65,15 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
     for (const scenario of cases) {
       const page = await browser.newPage();
       let reason: string | undefined;
+      let rulesCheck: "matched" | "mismatched" | "not_run" = "not_run";
       try {
         await openResidentChat(page, site, city, scenario.lang);
         if (scenario.class !== "out_of_scope" && Object.keys(scenario.facts).length) {
           const result = await page.request.post(new URL("/api/application", site).href, {
             data: { action: "check", id: bundle.id, facts: scenario.facts }, timeout: 10_000,
           });
-          if (!result.ok() || (await result.json()).outcome !== scenario.expect.outcome) {
-            reason = "Unexpected application check result / 申請チェックが期待値と不一致";
-          }
+          rulesCheck = result.ok() && (await result.json()).outcome === scenario.expect.outcome ? "matched" : "mismatched";
+          if (rulesCheck === "mismatched") reason = "Unexpected application check result / 申請チェックが期待値と不一致";
         }
         const answer = await askResidentChat(page, scenario.input);
         const text = normalizeQuote(await answer.innerText()).toLowerCase();
@@ -91,7 +91,7 @@ async function browserGate(bundle: RequestType, cases: Holdout[]): Promise<Holdo
       } finally {
         await page.close();
       }
-      if (reason) failed.push({ id: scenario.id, class: scenario.class, reason });
+      if (reason) failed.push({ id: scenario.id, class: scenario.class, reason, rules_check: rulesCheck });
     }
   } finally {
     await browser.close();
@@ -117,6 +117,11 @@ export async function gate(root: string, id: string, citationsOnly: boolean): Pr
     }
     g2 = await browserGate(bundle, readScenarios(root, id));
     console.log(`G2 Playwright: ${g2.passed}/${g2.total} passed / シナリオ合格`);
+    if (g2.failed.length) {
+      const count = (value: string) => g2!.failed.filter((f) => f.rules_check === value).length;
+      console.log(`G2 failures by layer / 失敗の層: compiled rules matched but chat differed ${count("matched")}, ` +
+        `compiled rules mismatched ${count("mismatched")}, chat-only case ${count("not_run")}`);
+    }
     return !g2.failed.length;
   } finally {
     // Preserve the G1 result even if the app is missing or unable to run.
