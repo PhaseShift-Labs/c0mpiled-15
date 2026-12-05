@@ -75,6 +75,7 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { ReactFlow, Background, Controls, Handle, Position } from "@xyflow/react";
+import { SchemaView } from "/console/schema.js";
 import ELK from "elkjs";
 import htm from "htm";
 const html = htm.bind(React.createElement);
@@ -190,6 +191,7 @@ function App() {
   const [runDir, setRunDir] = useState(null);
   const [focus, setFocus] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [schemaId, setSchemaId] = useState(null);
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
 
   useEffect(() => { try { localStorage.setItem("factory-lang", lang); } catch {} document.documentElement.lang = lang; }, [lang]);
@@ -304,7 +306,7 @@ function App() {
       <span style=${{ float: "right" }} className=${`chip ${runStatus(r)}`}>${t.status[runStatus(r)]}</span></div>`)}
   </aside>
   <main>
-    ${summary ? html`
+    ${schemaId ? html`<${SchemaView} id=${schemaId} lang=${lang} onBack=${() => setSchemaId(null)} />` : summary ? html`
       <div className="crumbs">
         <a onClick=${() => { setFocus(null); setSelected(null); }}>${cityInfo?.name?.[lang] ?? summary.city} · ${t.all}</a>
         ${focus && html`<span>›</span><span>${cityInfo?.procedures.find((p) => p.id === focus)?.title?.[lang] ?? focus}</span>`}
@@ -323,6 +325,11 @@ function App() {
         ${sel.data.stage && html`<dt>${lang === "ja" ? "この工程" : "What this step does"}</dt><dd>${t.stages[sel.data.stage][1]}</dd>`}
         ${sel.data.detail && html`<dt>${lang === "ja" ? "結果" : "Result"}</dt><dd>${sel.data.detail}</dd>`}
         ${sel.data.app && html`<dd><a className="btn" href=${sel.data.app} target="_blank" rel="noopener">${t.open}</a></dd>`}
+        ${(() => {
+          // The compiled schema behind a procedure card or its "spec" step, when one exists.
+          const specId = sel.data.stage === "compile" ? sel.data.owner : sel.data.focusable;
+          return specId && cityInfo?.procedures.some((p) => p.id === specId) && html`<dd><button className="primary" onClick=${() => setSchemaId(specId)}>${lang === "ja" ? "スキーマを見る" : "View schema"}</button></dd>`;
+        })()}
       </dl>` : html`<p className="hint">${t.select}</p>`}
     ${summary && state.logs[summary.city]?.length > 0 && html`<details><summary className="hint" style=${{ cursor: "pointer" }}>${t.log}</summary><pre className="log">${state.logs[summary.city].join("\n")}</pre></details>`}
     <h2>${t.apps}</h2>
