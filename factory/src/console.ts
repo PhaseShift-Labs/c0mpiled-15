@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import { catalog } from "./catalog.ts";
+import { anthropicCompiler } from "./model.ts";
 import { locateCity } from "./locate.ts";
 import { createRuntime } from "./runtime.ts";
 import { officialUrl } from "./sources.ts";
@@ -170,7 +171,13 @@ export function startConsole(root: string, port = 3300) {
         if (typeof body?.name !== "string" || typeof body?.country !== "string" || body.name.length > 60 || body.country.length > 40) {
           return send(res, 400, { error: "name and country required / 都市名と国が必要です" });
         }
-        const located = await locateCity(body.name, body.country);
+        // When no naming pattern matches, ask the model for the official home page; locate still verifies it.
+        const suggest = process.env.ANTHROPIC_API_KEY ? async (name: string, country: string) => {
+          const reply = JSON.parse(await anthropicCompiler().generate(
+            `What is the official municipal government home page of ${name}, ${country}? Reply {"url": "https://..."} with the home page only.`));
+          return typeof reply?.url === "string" ? reply.url : undefined;
+        } : undefined;
+        const located = await locateCity(body.name, body.country, fetch, suggest);
         const entries = withCachedSlugs(await catalog(located.guides[0].url).catch(() => []), cachedSlugs(root, located.city));
         for (const entry of entries) offered.set(entry.url, entry.proc);
         return send(res, 200, { ...located, entries });

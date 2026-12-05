@@ -30,7 +30,13 @@ function candidates(slug: string, country: string): string[] {
     ];
   }
   if (/^(united states|usa?|us|america)$/i.test(country.trim())) {
-    return [`https://www.${compact}.gov/`, `https://${compact}.gov/`, ...states.map((st) => `https://www.${compact}${st}.gov/`)];
+    // US cities use many forms: boston.gov, nyc.gov (initials), sf.gov, lacity.gov, cityofX.gov, houstontx.gov.
+    const words = slug.split("-").filter(Boolean);
+    const initials = words.length > 1 ? words.map((w) => w[0]).join("") : "";
+    const withoutCity = words.filter((w) => w !== "city").join("");
+    const bases = [...new Set([compact, withoutCity, initials, initials && `${initials}city`, `cityof${withoutCity}`, `${withoutCity}city`].filter(Boolean))];
+    return [...bases.flatMap((b) => [`https://www.${b}.gov/`, `https://${b}.gov/`]),
+      ...states.map((st) => `https://www.${withoutCity}${st}.gov/`)];
   }
   throw new Error(`Unsupported country / 未対応の国: ${country}`);
 }
@@ -40,11 +46,25 @@ function candidates(slug: string, country: string): string[] {
  * own naming patterns, keep the first one that answers on an official domain and names the city, then pick the
  * pages on it that look like procedure guides. Nothing here is trusted until discover/G1 cite it.
  */
-export async function locateCity(name: string, country: string, fetcher: typeof fetch = fetch): Promise<LocatedCity> {
+/**
+ * `suggest` is an optional fallback (a model asked "what is the official home page?"). Its answer is only a
+ * candidate: it must pass the same official-domain, HTTP and name checks as every guessed address.
+ */
+export async function locateCity(name: string, country: string, fetcher: typeof fetch = fetch,
+  suggest?: (name: string, country: string) => Promise<string | undefined>): Promise<LocatedCity> {
   const slug = citySlug(name);
   if (!slug) throw new Error("Enter the city name in Latin letters / 都市名をローマ字で入力してください");
   const tried: string[] = [];
-  for (const candidate of candidates(slug, country)) {
+  const guesses = candidates(slug, country);
+  let suggested = false;
+  for (let i = 0; i < guesses.length || (!suggested && suggest); i++) {
+    if (i >= guesses.length) {
+      suggested = true;
+      const url = await suggest!(name, country).catch(() => undefined);
+      if (!url) break;
+      guesses.push(url);
+    }
+    const candidate = guesses[i];
     let response: Response;
     try {
       response = await fetcher(candidate, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
@@ -71,7 +91,11 @@ export async function locateCity(name: string, country: string, fetcher: typeof 
     // A city|town|vill.<name>.* address is reserved for that municipality, which is evidence enough even when the
     // page names the city only in Japanese (e.g. 仙台市). Other addresses must name the city on the page.
     const reservedName = new RegExp(`(?:^|\\.)(?:city|town|vill)\\.${slug.replaceAll("-", "")}\\.`).test(final.hostname);
-    if (!reservedName && !text.toLowerCase().includes(slug.replaceAll("-", " ")) && !text.toLowerCase().includes(slug.replaceAll("-", ""))) {
+    // The page must name the city: "New York City", "City of New York" and "NYC" all name New York City.
+    const lower = text.toLowerCase();
+    const core = slug.split("-").filter((w) => w !== "city").join(" ");
+    const named = [slug.replaceAll("-", " "), slug.replaceAll("-", ""), core].some((n) => n.length > 2 && lower.includes(n));
+    if (!reservedName && !named) {
       tried.push(candidate);
       continue;
     }
