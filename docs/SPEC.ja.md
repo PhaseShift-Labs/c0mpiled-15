@@ -8,6 +8,7 @@ YC の「AI for City Hall」のフロー（提出 → AI による記載漏れ�
 ```
 sources/<city>/<proc>/        cached raw HTML/PDF + source.json {url, fetched_at, sha256}   (written by: discover)
 bundles/<city>/<proc>.json    RequestType (below)                                           (written by: compile, repair, amend)
+bundles/<city>/theme.json     CityTheme (below): the customization layer                    (written by: discover)
 holdouts/<city>/<proc>.jsonl  hidden scenarios (below). The ENGINE AGENT NEVER READS THIS   (written by: Yuki)
 runs/<run-id>/report.json     gate results per run                                           (written by: gates)
 apps/data/applications.json   submitted applications + AI findings                           (written by: app)
@@ -58,6 +59,18 @@ apps/data/applications.json   submitted applications + AI findings              
 `factory discover <city> <proc> <url>` · `factory compile <city> <proc>` · `factory gate <city> <proc>` ·
 `factory repair <city> <proc>` · `factory amend <city> <proc> <new-source>`（差分、再ゲート、`effective_from` でステージング）
 
-## アプリ API（Yuki 担当。バンドルは読むだけで編集しない）
+## CityTheme（カスタマイズ層。ファクトリーが生成し、Yuki の UI コアが描画）
+```jsonc
+{"city": {"ja": "渋谷区", "en": "Shibuya City"}, "logo": "sources/shibuya/logo.svg",
+ "colors": {"primary": "#...", "accent": "#..."}, "site": "https://www.city.shibuya.tokyo.jp/",
+ "cite": {"logo": "<page url the emblem came from>"}}
+```
+紋章はデモで自治体を識別する目的にのみ使い、出典を明記します。テーマがない場合は UI コアのニュートラルなデフォルトを使います。
+
+## ランタイムライブラリ（Valli: `factory/runtime`、アプリから import。バンドルに対する純粋関数）
+`listRequestTypes(city)`、`getRequestType(id)`、`check(id, facts)` → `{outcome, missing[], findings[{rule, explain, cite}]}`、
+`fillForm(id, facts)` → PDF バイト列、`getTheme(city)`、`latestReport(id)`。
+
+## アプリ API（Yuki 担当。ランタイムを呼び出し、バンドルは編集しない）
 住民エージェントのツール: `list_request_types()`、`get_request_type(id)`、`check(id, facts)` → `{outcome, missing[], findings[]}`、
 `fill_form(id, facts)` → PDF、`submit(id, facts)`。職員: `GET /api/queue`、`POST /api/applications/:id/{approve|return}`。
