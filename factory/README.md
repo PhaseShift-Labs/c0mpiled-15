@@ -12,6 +12,7 @@ npm run factory -- assemble shibuya
 npm run factory -- gate shibuya juminhyo-copy --citations-only
 ```
 
+- **Author private tests (kickoff only):** After discovery, run `npm run factory -- author-holdouts shibuya juminhyo-copy`. The dedicated author defaults to `claude-sonnet-5-5` (`FACTORY_HOLDOUT_MODEL` can override it). It sees only the official cache, verifies supporting quotes and coverage, and freezes eight English/Japanese cases without overwriting a prior suite. The compiler never receives them; keep the JSONL uncommitted and reuse it on retries. Humans can still supply a private suite manually, but approval is not required for this workflow. Quote checks do not independently prove the author interpreted the rule correctly.
 - **Discover** saves an HTML snapshot (without scripts), linked blank PDF forms, and SHA-256 provenance under `sources/`. It extracts the Shibuya emblem and site colors for `bundles/shibuya/theme.json`.
 - **Compile** reads only cached sources. Set `ANTHROPIC_API_KEY` in your environment or untracked `factory/.env`. It defaults to `claude-opus-5-5`; override with `FACTORY_COMPILER_MODEL` only if needed. G1 checks citation references and verbatim quotes with NFKC and whitespace normalization. A rejected bundle is not written. G1 verifies quote presence, not whether a quote supports the whole claim.
 - **Assemble** requires `app/COMPONENTS.md`. It generates one procedure page and a registry under `app/generated/<city>/`. Rerun it after compiling a new bundle version.

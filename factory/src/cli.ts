@@ -1,7 +1,8 @@
 import { compile } from "./compile.ts";
 import { assemble } from "./assemble.ts";
 import { gate } from "./gate.ts";
-import { anthropicCompiler } from "./model.ts";
+import { authorHoldouts } from "./holdout-author.ts";
+import { anthropicCompiler, anthropicHoldoutAuthor } from "./model.ts";
 import { discover } from "./sources.ts";
 import { repoRoot } from "./storage.ts";
 import { requestId, slug } from "./types.ts";
@@ -22,6 +23,12 @@ async function main() {
     console.log(`Bundle / バンドル: bundles/${id}.json`);
     return;
   }
+  if (command === "author-holdouts" && city && proc && !source) {
+    const id = requestId.parse(`${city}/${proc}`);
+    const total = await authorHoldouts(repoRoot, id, anthropicHoldoutAuthor());
+    console.log(`Frozen private suite: ${total} cases / 非公開スイートを保存: ${total} 件`);
+    return;
+  }
   if (command === "assemble" && city && !proc) {
     const { pages, registry } = assemble(repoRoot, city);
     console.log(`Generated / 生成済み: ${pages} page(s), ${registry}`);
@@ -34,6 +41,7 @@ async function main() {
   }
   const usage = `Usage / 使い方:
   npm run factory -- discover <city> <proc> <official-https-url>
+  npm run factory -- author-holdouts <city> <proc>
   npm run factory -- compile <city> <proc>
   npm run factory -- assemble <city>
   npm run factory -- gate <city> <proc> [--citations-only]`;

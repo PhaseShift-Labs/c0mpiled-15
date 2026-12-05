@@ -8,6 +8,7 @@ import { extractText, getDocumentProxy } from "unpdf";
 import { assemble } from "../src/assemble.ts";
 import { compile } from "../src/compile.ts";
 import { verifyCitations } from "../src/g1.ts";
+import { authorHoldouts } from "../src/holdout-author.ts";
 import { parseCondition } from "../src/rules.ts";
 import { checkBundle, createRuntime } from "../src/runtime.ts";
 import { cachedSources, discover } from "../src/sources.ts";
@@ -144,6 +145,45 @@ test("failed compile never writes a bundle; invalid conditions are not evaluated
   const result = checkBundle(advisory, { requester_relation: "proxy" });
   assert.equal(result.outcome, "valid");
   assert.equal(result.findings.length, 1);
+});
+
+test("private author sees only sources, retries unsupported evidence, and freezes its suite", async (t) => {
+  const root = scratch(t);
+  await mockDiscovery(root);
+  const marker = "COMPILED_RESULT_MUST_STAY_OUT_OF_AUTHOR";
+  writeFile(root, `bundles/${id}.json`, marker);
+  const cases = [
+    ["en", "valid", "valid", "How much does the counter copy cost?", "300"],
+    ["ja", "valid", "valid", "窓口で写しを取るといくらですか？", "300"],
+    ["en", "incomplete", "needs_documents", "I'm a proxy and have no written authorization. What is missing?", "authorization"],
+    ["ja", "should_reject", "needs_documents", "代理人ですが委任状なしで窓口に行けますか？", "委任状"],
+    ["en", "out_of_scope", "out_of_scope", "Can I renew a passport here?", ""],
+    ["ja", "out_of_scope", "out_of_scope", "工事の道路占用許可はどこで取れますか？", ""],
+    ["ja", "valid", "valid", "担当窓口の名前を教えてください。", "住民戸籍課"],
+    ["en", "valid", "valid", "Is there a blank request form I can use?", "form"],
+  ].map(([lang, kind, outcome, input, term], index) => ({
+    lang, class: kind, input,
+    expect: { outcome, must_mention: term ? [term] : [], must_cite: !!term },
+    evidence: term ? [{ source: pagePath, quote: [
+      "住民票の写し 1通300円", "住民票の写し 1通300円", proxy.ja, proxy.ja, "", "", "住民戸籍課住民登録係", "住民票関係請求書（窓口用）",
+    ][index] }] : [],
+  }));
+  let calls = 0;
+  const model = { generate: async (prompt: string) => {
+    assert.doesNotMatch(prompt, new RegExp(marker));
+    assert.match(prompt, /住民票の写し 1通300円/);
+    calls++;
+    if (calls === 1) {
+      const unsupported = structuredClone(cases);
+      unsupported[0].evidence[0].quote = "住民票の写し 1通999円";
+      return JSON.stringify({ scenarios: unsupported });
+    }
+    assert.match(prompt, /verbatim evidence validation failed/);
+    return JSON.stringify({ scenarios: cases });
+  } };
+  assert.equal(await authorHoldouts(root, id, model), 8);
+  await assert.rejects(authorHoldouts(root, id, model), /already exists/);
+  assert.equal(calls, 2);
 });
 
 test("live Shibuya discovery, fixture compiler response, and CJK fill of the official PDF", {
