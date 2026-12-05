@@ -182,6 +182,8 @@ export async function build(root: string, city: string, procedures: { proc: stri
   // The gate reads FACTORY_APP_URL; point it at the same app this build starts or reuses.
   process.env.FACTORY_APP_URL = appUrl;
   if (assembled && deps.runGates && compiled.length) {
+    // If the live preview is already starting this app, wait for it instead of probing it mid-start.
+    if (previewStarted) await previewStarted;
     const appUp = await attempt(city, "start city app", async () => {
       const { started } = await ensureCityApp(root, city, appUrl, { keep: true, runDir });
       return started ? `started at ${appUrl}` : `already running at ${appUrl}`;

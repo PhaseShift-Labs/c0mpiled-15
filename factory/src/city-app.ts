@@ -28,6 +28,8 @@ export async function probeCityApp(url: URL, city: string, expected: string[]): 
   }
   if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); return "other"; }
   if (response.status === 404) { await response.body?.cancel(); return "unmarked"; }
+  // A dev server answers 5xx while it compiles a route for the first time: it is still starting, not another app.
+  if (response.status >= 500) { await response.body?.cancel(); return "down"; }
   if (!response.ok) { await response.body?.cancel(); return "other"; }
   let health: { app?: unknown; city?: unknown; procedures?: unknown };
   try { health = await response.json(); } catch { return "unmarked"; }
