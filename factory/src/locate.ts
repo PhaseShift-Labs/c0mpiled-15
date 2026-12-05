@@ -1,4 +1,4 @@
-import { load } from "cheerio";
+import { load, type CheerioAPI } from "cheerio";
 import { officialUrl } from "./sources.ts";
 
 export type LocatedCity = {
@@ -17,6 +17,31 @@ const guideWords = /引っ越し|転入|届出|手続|くらし|暮らし|子育
 
 export function citySlug(name: string): string {
   return name.normalize("NFKC").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+/** Pages on a city's home page that look like procedure guides, life-event guides first (up to 8). */
+export function guidesFrom($: CheerioAPI, final: URL): { title: string; url: string }[] {
+  const guides = new Map<string, { title: string; url: string; rank: number }>();
+  $("a[href]").each((_, a) => {
+    const title = $(a).text().replace(/\s+/g, " ").trim();
+    let url: URL;
+    try {
+      url = officialUrl(new URL(a.attribs.href, final));
+    } catch {
+      return;
+    }
+    url.hash = "";
+    if (url.hostname !== final.hostname || url.pathname === "/" || title.length < 2 || title.length > 40) return;
+    if (!guideWords.test(title) && !guideWords.test(url.pathname)) return;
+    // City life-event guides list the procedures for one situation; rank them first.
+    // A life-event title beats a life-event-looking path (e.g. Sendai's general /kurashi/ page mixes in news).
+    const rank = /引っ越し|\bmoving\b|life events?|ライフイベント/i.test(title) ? 0
+      : /\/(contents\/case|life|lifeevent)\b/i.test(url.pathname) ? 1
+      : /\/kurashi\b|手続|届出/i.test(`${url.pathname} ${title}`) ? 2 : 3;
+    const prior = guides.get(url.href);
+    if (!prior || rank < prior.rank) guides.set(url.href, { title, url: url.href, rank });
+  });
+  return [...guides.values()].sort((a, b) => a.rank - b.rank).slice(0, 8).map(({ title, url }) => ({ title, url }));
 }
 
 function candidates(slug: string, country: string): string[] {
@@ -103,27 +128,7 @@ export async function locateCity(name: string, country: string, fetcher: typeof 
     const rawEn = text.match(new RegExp(`\\b(?:City of ${name}|${name} City)\\b`, "i"))?.[0];
     const en = rawEn && (rawEn === rawEn.toUpperCase() ? rawEn.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/ Of /g, " of ") : rawEn);
     $("script, style, noscript").remove();
-    const guides = new Map<string, { title: string; url: string; rank: number }>();
-    $("a[href]").each((_, a) => {
-      const title = $(a).text().replace(/\s+/g, " ").trim();
-      let url: URL;
-      try {
-        url = officialUrl(new URL(a.attribs.href, final));
-      } catch {
-        return;
-      }
-      url.hash = "";
-      if (url.hostname !== final.hostname || url.pathname === "/" || title.length < 2 || title.length > 40) return;
-      if (!guideWords.test(title) && !guideWords.test(url.pathname)) return;
-      // City life-event guides list the procedures for one situation; rank them first.
-      // A life-event title beats a life-event-looking path (e.g. Sendai's general /kurashi/ page mixes in news).
-      const rank = /引っ越し|\bmoving\b|life events?|ライフイベント/i.test(title) ? 0
-        : /\/(contents\/case|life|lifeevent)\b/i.test(url.pathname) ? 1
-        : /\/kurashi\b|手続|届出/i.test(`${url.pathname} ${title}`) ? 2 : 3;
-      const prior = guides.get(url.href);
-      if (!prior || rank < prior.rank) guides.set(url.href, { title, url: url.href, rank });
-    });
-    const ranked = [...guides.values()].sort((a, b) => a.rank - b.rank).slice(0, 8).map(({ title, url }) => ({ title, url }));
+    const ranked = guidesFrom($, final);
     return {
       city: slug, home: final.href, name: { ...(en ? { en } : {}), ...(ja ? { ja } : {}) },
       guides: ranked.length ? ranked : [{ title: ja ?? en ?? name, url: final.href }],
